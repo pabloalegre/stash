@@ -104,3 +104,16 @@ func TestMatchFilenameCandidates(t *testing.T) {
 	assert.Empty(t, MatchFilenameCandidates(noDate, []float64{1800}, []*models.ScrapedScene{wrongLength}))
 	assert.Equal(t, []*models.ScrapedScene{rightLength}, MatchFilenameCandidates(noDate, []float64{1800}, []*models.ScrapedScene{wrongLength, rightLength}))
 }
+
+func TestFilenameReleaseStyle(t *testing.T) {
+	info := ParseFilename("/volume1/video/PublicBang.21.09.24.Claudia.Bavel.mp4")
+	assert.Equal(t, "PublicBang", info.Studio)
+	assert.Equal(t, "2021-09-24", info.Date)
+	assert.Equal(t, []string{"PublicBang 2021-09-24", "PublicBang Claudia Bavel"}, info.Queries())
+
+	// ThePornDB names the studio "Public Bang" and the scene by its own title
+	tpdb := fnScene("Fucking On The Road To Nowhere", "2021-09-24", "Public Bang", 1800, "Claudia Bavel")
+	other := fnScene("Another Scene", "2021-09-17", "Public Bang", 1700, "Someone Else")
+	got := MatchFilenameCandidates(info, []float64{1795}, []*models.ScrapedScene{other, tpdb})
+	assert.Equal(t, []*models.ScrapedScene{tpdb}, got)
+}
