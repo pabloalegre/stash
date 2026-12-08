@@ -51,6 +51,7 @@ import { goBackOrReplace } from "src/utils/history";
 import { PatchComponent } from "src/patch";
 import { OCounterButton } from "src/components/Shared/CountButton";
 import { OrganizedButton } from "src/components/Scenes/SceneDetails/OrganizedButton";
+import { StashBoxCatalogList } from "src/components/MissingScenes/MissingScenes";
 
 interface IProps {
   studio: GQL.StudioDataFragment;
