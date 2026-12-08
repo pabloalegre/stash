@@ -309,6 +309,7 @@ func (j *IdentifyJob) getSources() ([]identify.ScraperSource, error) {
 					txnManager:             instance.Repository.TxnManager,
 					sceneFingerprintGetter: instance.SceneService,
 					matcher:                matcher,
+					matchInfo:              sceneMatchInfoGetter{repository: instance.Repository.Scene},
 				},
 				RemoteSite: stashBox.Endpoint,
 			}
@@ -385,6 +386,8 @@ type stashboxSource struct {
 	txnManager             models.TxnManager
 	sceneFingerprintGetter sceneFingerprintGetter
 	matcher                match.SceneRelationships
+	// matchInfo is used to search by file name when no fingerprint matches
+	matchInfo identify.MatchInfoGetter
 
 	mu sync.Mutex
 	// batch holds the scene IDs of the batch being identified
@@ -467,6 +470,13 @@ func (s *stashboxSource) ScrapeScenes(ctx context.Context, sceneID int) ([]*mode
 		return nil, err
 	}
 
+	if len(results) == 0 {
+		results, err = s.searchByFilename(ctx, sceneID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if err := txn.WithReadTxn(ctx, s.txnManager, func(ctx context.Context) error {
 		for _, ret := range results {
 			if err := s.matcher.MatchRelationships(ctx, ret, s.endpoint); err != nil {
@@ -480,6 +490,42 @@ func (s *stashboxSource) ScrapeScenes(ctx context.Context, sceneID int) ([]*mode
 
 	if len(results) > 0 {
 		return results, nil
+	}
+
+	return nil, nil
+}
+
+// searchByFilename searches stash-box by the studio, date, performers and
+// title read from the file name, and keeps only the results that agree with
+// the name and the file's duration.
+func (s *stashboxSource) searchByFilename(ctx context.Context, sceneID int) ([]*models.ScrapedScene, error) {
+	if s.matchInfo == nil {
+		return nil, nil
+	}
+
+	var info *identify.LocalMatchInfo
+	if err := txn.WithReadTxn(ctx, s.txnManager, func(ctx context.Context) error {
+		var err error
+		info, err = s.matchInfo.GetSceneMatchInfo(ctx, sceneID)
+		return err
+	}); err != nil {
+		return nil, fmt.Errorf("error getting scene files: %w", err)
+	}
+
+	for _, path := range info.Paths {
+		parsed := identify.ParseFilename(path)
+		for _, q := range parsed.Queries() {
+			candidates, err := s.QueryScene(ctx, q)
+			if err != nil {
+				return nil, fmt.Errorf("error searching stash-box for %q: %w", q, err)
+			}
+
+			matches := identify.MatchFilenameCandidates(parsed, info.Durations, candidates)
+			if len(matches) > 0 {
+				logger.Infof("No fingerprint match for %s; matched by file name (search %q) on %s", path, q, s.endpoint)
+				return matches, nil
+			}
+		}
 	}
 
 	return nil, nil
@@ -510,6 +556,7 @@ func (g sceneMatchInfoGetter) GetSceneMatchInfo(ctx context.Context, sceneID int
 
 	ret := &identify.LocalMatchInfo{}
 	for _, f := range s.Files.List() {
+		ret.Paths = append(ret.Paths, f.Path)
 		if v := f.Fingerprints.Get(models.FingerprintTypeOshash); v != nil {
 			if h, ok := v.(string); ok {
 				ret.Oshashes = append(ret.Oshashes, strings.ToLower(h))

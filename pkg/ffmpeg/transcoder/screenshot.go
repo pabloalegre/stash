@@ -22,6 +22,10 @@ type ScreenshotOptions struct {
 
 	// SlowSeek uses accurate seek by placing -ss after the input.
 	SlowSeek bool
+
+	// InputArgs are placed before the input, for example to decode it in
+	// hardware with -hwaccel.
+	InputArgs []string
 }
 
 func (o *ScreenshotOptions) setDefaults() {
@@ -63,6 +67,7 @@ func ScreenshotTime(input string, t float64, options ScreenshotOptions) ffmpeg.A
 	var args ffmpeg.Args
 	args = args.LogLevel(options.Verbosity)
 	args = args.Overwrite()
+	args = append(args, options.InputArgs...)
 
 	if !options.SlowSeek {
 		args = args.Seek(t)

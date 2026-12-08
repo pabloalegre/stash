@@ -17,6 +17,21 @@ var updateRepo string
 
 const defaultUpdateRepo = "stashapp/stash"
 
+// updateTag is the release tag that development builds check for updates.
+// It can be overridden at build time via -ldflags, so that a fork can
+// publish its builds under its own tag.
+var updateTag string
+
+const defaultUpdateTag = "latest_develop"
+
+// UpdateTag returns the release tag that development builds check.
+func UpdateTag() string {
+	if updateTag == "" {
+		return defaultUpdateTag
+	}
+	return updateTag
+}
+
 func Version() (string, string, string) {
 	return version, githash, buildstamp
 }

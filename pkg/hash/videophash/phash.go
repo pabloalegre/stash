@@ -43,10 +43,18 @@ func generateSpriteScreenshot(encoder *ffmpeg.FFMpeg, input string, t float64, s
 		OutputPath: "-",
 		OutputType: transcoder.ScreenshotOutputTypeBMP,
 		SlowSeek:   slowSeek,
+		InputArgs:  hwInputArgs(encoder),
 	}
 
 	args := transcoder.ScreenshotTime(input, t, options)
 	data, err := encoder.GenerateOutput(context.Background(), args, nil)
+	if err != nil && len(options.InputArgs) > 0 {
+		// hardware decoding failed: retry in software and stop using it
+		disableHWDecode(err)
+		options.InputArgs = nil
+		args = transcoder.ScreenshotTime(input, t, options)
+		data, err = encoder.GenerateOutput(context.Background(), args, nil)
+	}
 	if err != nil {
 		return nil, err
 	}

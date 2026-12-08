@@ -112,7 +112,7 @@ ifndef GITHASH
 	$(eval GITHASH := $(shell git rev-parse --short HEAD))
 endif
 ifndef STASH_VERSION
-	$(eval STASH_VERSION := $(shell git describe --tags --exclude latest_develop))
+	$(eval STASH_VERSION := $(shell git describe --tags --exclude latest_develop --exclude synology-latest))
 endif
 ifndef OFFICIAL_BUILD
 	$(eval OFFICIAL_BUILD := false)
@@ -127,6 +127,9 @@ build-flags: build-info
 	$(eval BUILD_LDFLAGS += -X 'github.com/stashapp/stash/internal/build.officialBuild=$(OFFICIAL_BUILD)')
 ifdef UPDATE_REPO
 	$(eval BUILD_LDFLAGS += -X 'github.com/stashapp/stash/internal/build.updateRepo=$(UPDATE_REPO)')
+endif
+ifdef UPDATE_TAG
+	$(eval BUILD_LDFLAGS += -X 'github.com/stashapp/stash/internal/build.updateTag=$(UPDATE_TAG)')
 endif
 	$(eval BUILD_FLAGS := -v -tags "$(GO_BUILD_TAGS)" $(GO_BUILD_FLAGS) -ldflags "$(BUILD_LDFLAGS)")
 

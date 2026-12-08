@@ -22,7 +22,6 @@ import (
 // we use the github REST V3 API as no login is required
 const apiRepoBase string = "https://api.github.com/repos/"
 const apiAcceptHeader string = "application/vnd.github.v3+json"
-const developmentTag string = "latest_develop"
 const defaultSHLength int = 8 // default length of SHA short hash returned by <git rev-parse --short HEAD>
 
 // apiReleasesURL and apiTagsURL build the GitHub API endpoints for the
@@ -202,7 +201,7 @@ func GetLatestRelease(ctx context.Context) (*LatestRelease, error) {
 	url := apiReleasesURL()
 	if build.IsDevelop() {
 		// get the release tagged with the development tag
-		url += "/tags/" + developmentTag
+		url += "/tags/" + build.UpdateTag()
 	} else {
 		// just get the latest full release
 		url += "/latest"
@@ -261,7 +260,7 @@ func GetLatestRelease(ctx context.Context) (*LatestRelease, error) {
 func getReleaseHash(ctx context.Context, tagName string) (string, error) {
 	// Start with a small page size if not searching for latest_develop
 	perPage := 10
-	if tagName == developmentTag {
+	if tagName == build.UpdateTag() {
 		perPage = 100
 	}
 

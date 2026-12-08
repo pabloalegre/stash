@@ -67,7 +67,8 @@ jobs:
 
     - name: Build linux/amd64 binary
       run: |
-        docker run --rm --mount type=bind,source="$(pwd)",target=/stash -w /stash $COMPILER_IMAGE \
+        docker run --rm --mount type=bind,source="$(pwd)",target=/stash -w /stash \
+          --env UPDATE_REPO=${{ github.repository }} --env UPDATE_TAG=synology-latest $COMPILER_IMAGE \
           /bin/bash -c "git config --global --add safe.directory /stash && make build-cc-linux"
         sudo chown -R "$(id -u):$(id -g)" dist
         chmod +x dist/stash-linux
@@ -77,10 +78,14 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
+        VERSION="$(git describe --tags --exclude latest_develop --exclude synology-latest)"
         NOTES="Build of ${GITHUB_REF_NAME} at ${GITHUB_SHA::7} for Synology DS220+ (linux/amd64)."
+        # move the tag to this commit: the update check compares against it
+        git tag -f synology-latest "$GITHUB_SHA"
+        git push -f origin refs/tags/synology-latest
         if gh release view synology-latest >/dev/null 2>&1; then
-          gh release edit synology-latest --notes "$NOTES" --target "$GITHUB_SHA"
+          gh release edit synology-latest --notes "$NOTES" --title "Synology latest $VERSION" --prerelease
         else
-          gh release create synology-latest --prerelease --title "Synology latest" --notes "$NOTES" --target "$GITHUB_SHA"
+          gh release create synology-latest --prerelease --title "Synology latest $VERSION" --notes "$NOTES" --verify-tag
         fi
         gh release upload synology-latest dist/stash-linux dist/stash-linux.sha256 --clobber

@@ -25,6 +25,7 @@ const (
 // LocalMatchInfo holds the fingerprints and durations of the local files of
 // a scene, used to rank the candidates returned by a source.
 type LocalMatchInfo struct {
+	Paths     []string
 	Oshashes  []string
 	Phashes   []int64
 	Durations []float64
