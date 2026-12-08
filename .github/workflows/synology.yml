@@ -1,0 +1,86 @@
+name: Synology build
+
+# Builds the UI and a static linux/amd64 binary (DS220+ and other Intel
+# Synology models) and publishes it to the "synology-latest" release.
+
+on:
+  push:
+    branches:
+      - develop
+      - master
+      - mejoras-identificacion
+  workflow_dispatch:
+
+concurrency:
+  group: synology-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  COMPILER_IMAGE: ghcr.io/stashapp/stash-compiler:15
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+        fetch-tags: true
+
+    - name: Setup Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: 'go.mod'
+
+    - name: Install pnpm
+      uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061
+      with:
+        package_json_file: ui/v2.5/package.json
+
+    - name: Ensure pnpm store path exists
+      run: mkdir -p "$(pnpm store path --silent)"
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: '20'
+        cache: 'pnpm'
+        cache-dependency-path: ui/v2.5/pnpm-lock.yaml
+
+    - name: Install UI dependencies
+      run: make pre-ui
+
+    - name: Generate
+      run: make generate
+
+    - name: Validate UI
+      run: make validate-ui
+
+    - name: Build UI
+      run: make ui
+
+    - name: Test backend
+      run: go test ./internal/identify/... ./pkg/stashbox/... ./pkg/fsutil/... ./internal/manager/...
+
+    - name: Build linux/amd64 binary
+      run: |
+        docker run --rm --mount type=bind,source="$(pwd)",target=/stash -w /stash $COMPILER_IMAGE \
+          /bin/bash -c "git config --global --add safe.directory /stash && make build-cc-linux"
+        sudo chown -R "$(id -u):$(id -g)" dist
+        chmod +x dist/stash-linux
+        sha256sum dist/stash-linux | tee dist/stash-linux.sha256
+
+    - name: Publish to synology-latest release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        NOTES="Build of ${GITHUB_REF_NAME} at ${GITHUB_SHA::7} for Synology DS220+ (linux/amd64)."
+        if gh release view synology-latest >/dev/null 2>&1; then
+          gh release edit synology-latest --notes "$NOTES" --target "$GITHUB_SHA"
+        else
+          gh release create synology-latest --prerelease --title "Synology latest" --notes "$NOTES" --target "$GITHUB_SHA"
+        fi
+        gh release upload synology-latest dist/stash-linux dist/stash-linux.sha256 --clobber

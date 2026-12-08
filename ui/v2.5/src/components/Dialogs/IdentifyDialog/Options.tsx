@@ -107,6 +107,39 @@ export const OptionsEditor: React.FC<IOptionsEditor> = ({
     );
   }
 
+  function maybeRenderNoMatchTag() {
+    // only applies to the default options: a scene with no match has no source
+    if (source) {
+      return;
+    }
+
+    return (
+      <Form.Group controlId="no_match_tag" className="mt-1 mb-2" as={Row}>
+        <Form.Label
+          column
+          sm={{ span: 4 }}
+          title={intl.formatMessage({
+            id: "config.tasks.identify.tag_no_match_tooltip",
+          })}
+        >
+          <FormattedMessage id="config.tasks.identify.tag_no_match" />
+        </Form.Label>
+        <Col sm>
+          <TagSelect
+            onSelect={(tags) =>
+              setOptions({
+                noMatchTag: tags[0]?.id,
+              })
+            }
+            ids={options.noMatchTag ? [options.noMatchTag] : []}
+            noSelectionString="Select/create tag..."
+            menuPortalTarget={document.body}
+          />
+        </Col>
+      </Form.Group>
+    );
+  }
+
   return (
     <Form.Group className="mb-0">
       <Form.Group>
@@ -248,6 +281,7 @@ export const OptionsEditor: React.FC<IOptionsEditor> = ({
         {...checkboxProps}
       />
       {maybeRenderPerformersTag()}
+      {maybeRenderNoMatchTag()}
 
       <FieldOptionsList
         fieldOptions={options.fieldOptions ?? undefined}

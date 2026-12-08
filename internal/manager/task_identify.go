@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/stashapp/stash/internal/identify"
 	"github.com/stashapp/stash/pkg/job"
@@ -26,7 +28,14 @@ type IdentifyJob struct {
 
 	stashBoxes []*models.StashBox
 	progress   *job.Progress
+
+	statsMu sync.Mutex
+	stats   map[identify.Outcome]int
 }
+
+// identifyBatchSize is the number of scenes looked up together in one
+// stash-box request. It matches the batch size of the stash-box client.
+const identifyBatchSize = 40
 
 func CreateIdentifyJob(input identify.Options) *IdentifyJob {
 	return &IdentifyJob{
@@ -38,6 +47,7 @@ func CreateIdentifyJob(input identify.Options) *IdentifyJob {
 
 func (j *IdentifyJob) Execute(ctx context.Context, progress *job.Progress) error {
 	j.progress = progress
+	j.stats = make(map[identify.Outcome]int)
 
 	// if no sources provided - just return
 	if len(j.input.Sources) == 0 {
@@ -48,6 +58,8 @@ func (j *IdentifyJob) Execute(ctx context.Context, progress *job.Progress) error
 	if err != nil {
 		return err
 	}
+
+	defer j.logSummary()
 
 	// if scene ids provided, use those
 	// otherwise, batch query for all scenes - ordering by path
@@ -64,6 +76,7 @@ func (j *IdentifyJob) Execute(ctx context.Context, progress *job.Progress) error
 		}
 
 		progress.SetTotal(len(sceneIDs))
+		var batch []*models.Scene
 		for _, id := range sceneIDs {
 			if job.IsCancelled(ctx) {
 				break
@@ -80,8 +93,14 @@ func (j *IdentifyJob) Execute(ctx context.Context, progress *job.Progress) error
 				return fmt.Errorf("scene with id %d not found", id)
 			}
 
-			j.identifyScene(ctx, scene, sources)
+			batch = append(batch, scene)
+			if len(batch) == identifyBatchSize {
+				j.identifyBatch(ctx, batch, sources)
+				batch = nil
+			}
 		}
+
+		j.identifyBatch(ctx, batch, sources)
 
 		return nil
 	}); err != nil {
@@ -89,6 +108,95 @@ func (j *IdentifyJob) Execute(ctx context.Context, progress *job.Progress) error
 	}
 
 	return nil
+}
+
+func (j *IdentifyJob) logSummary() {
+	j.statsMu.Lock()
+	defer j.statsMu.Unlock()
+
+	total := 0
+	for _, n := range j.stats {
+		total += n
+	}
+
+	logger.Infof("Identify finished: %d scenes processed, %d identified, %d without match, %d skipped for multiple matches, %d with errors",
+		total,
+		j.stats[identify.OutcomeIdentified],
+		j.stats[identify.OutcomeNoMatch],
+		j.stats[identify.OutcomeMultipleMatches],
+		j.stats[identify.OutcomeError],
+	)
+}
+
+// identifyBatch identifies the scenes in order. Stash-box sources look the
+// whole batch up in a single request the first time they are asked about
+// one of its scenes.
+func (j *IdentifyJob) identifyBatch(ctx context.Context, scenes []*models.Scene, sources []identify.ScraperSource) {
+	if len(scenes) == 0 {
+		return
+	}
+
+	ids := make([]int, len(scenes))
+	for i, s := range scenes {
+		ids[i] = s.ID
+	}
+
+	hasStashBox := false
+	for _, src := range sources {
+		if sb, ok := src.Scraper.(*stashboxSource); ok {
+			sb.setBatch(ids)
+			hasStashBox = true
+		}
+	}
+
+	// stash-box matches mostly on phash: make sure every scene has one
+	if hasStashBox {
+		j.ensurePhashes(ctx, scenes)
+	}
+
+	for _, s := range scenes {
+		if job.IsCancelled(ctx) {
+			return
+		}
+		j.identifyScene(ctx, s, sources)
+	}
+}
+
+// ensurePhashes generates the phash of the video files of scenes that have
+// none, so that stash-box can match files that were re-encoded or trimmed.
+func (j *IdentifyJob) ensurePhashes(ctx context.Context, scenes []*models.Scene) {
+	r := instance.Repository
+
+	var missing []*models.VideoFile
+	if err := r.WithReadTxn(ctx, func(ctx context.Context) error {
+		for _, s := range scenes {
+			if err := s.LoadFiles(ctx, r.Scene); err != nil {
+				return err
+			}
+			for _, f := range s.Files.List() {
+				if f.Fingerprints.Get(models.FingerprintTypePhash) == nil && f.Duration > 0 {
+					missing = append(missing, f)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		logger.Warnf("Could not check scenes for missing phashes: %v", err)
+		return
+	}
+
+	for _, f := range missing {
+		if job.IsCancelled(ctx) {
+			return
+		}
+
+		task := GeneratePhashTask{
+			repository:          r,
+			File:                f,
+			fileNamingAlgorithm: instance.Config.GetVideoFileNamingAlgorithm(),
+		}
+		task.Start(ctx)
+	}
 }
 
 func (j *IdentifyJob) identifyAllScenes(ctx context.Context, sources []identify.ScraperSource) error {
@@ -120,14 +228,24 @@ func (j *IdentifyJob) identifyAllScenes(ctx context.Context, sources []identify.
 
 	j.progress.SetTotal(countResult.Count)
 
-	return scene.BatchProcess(ctx, r.Scene, sceneFilter, findFilter, func(scene *models.Scene) error {
+	var batch []*models.Scene
+	if err := scene.BatchProcess(ctx, r.Scene, sceneFilter, findFilter, func(scene *models.Scene) error {
 		if job.IsCancelled(ctx) {
 			return nil
 		}
 
-		j.identifyScene(ctx, scene, sources)
+		batch = append(batch, scene)
+		if len(batch) == identifyBatchSize {
+			j.identifyBatch(ctx, batch, sources)
+			batch = nil
+		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+
+	j.identifyBatch(ctx, batch, sources)
+	return nil
 }
 
 func (j *IdentifyJob) identifyScene(ctx context.Context, s *models.Scene, sources []identify.ScraperSource) {
@@ -136,6 +254,7 @@ func (j *IdentifyJob) identifyScene(ctx context.Context, s *models.Scene, source
 	}
 
 	var taskError error
+	outcome := identify.OutcomeError
 	j.progress.ExecuteTask("Identifying "+s.Path, func() {
 		r := instance.Repository
 		task := identify.SceneIdentifier{
@@ -148,14 +267,19 @@ func (j *IdentifyJob) identifyScene(ctx context.Context, s *models.Scene, source
 			DefaultOptions:              j.input.Options,
 			Sources:                     sources,
 			SceneUpdatePostHookExecutor: j.postHookExecutor,
+			MatchInfoGetter:             sceneMatchInfoGetter{repository: r.Scene},
 		}
 
-		taskError = task.Identify(ctx, s)
+		outcome, taskError = task.IdentifyWithOutcome(ctx, s)
 	})
 
 	if taskError != nil {
 		logger.Errorf("Error encountered identifying %s: %v", s.Path, taskError)
 	}
+
+	j.statsMu.Lock()
+	j.stats[outcome]++
+	j.statsMu.Unlock()
 
 	j.progress.Increment()
 }
@@ -179,7 +303,7 @@ func (j *IdentifyJob) getSources() ([]identify.ScraperSource, error) {
 
 			src = identify.ScraperSource{
 				Name: "stash-box: " + stashBox.Endpoint,
-				Scraper: stashboxSource{
+				Scraper: &stashboxSource{
 					Client:                 stashbox.NewClient(*stashBox, stashbox.ExcludeTagPatterns(instance.Config.GetScraperExcludeTagPatterns())),
 					endpoint:               stashBox.Endpoint,
 					txnManager:             instance.Repository.TxnManager,
@@ -261,25 +385,86 @@ type stashboxSource struct {
 	txnManager             models.TxnManager
 	sceneFingerprintGetter sceneFingerprintGetter
 	matcher                match.SceneRelationships
+
+	mu sync.Mutex
+	// batch holds the scene IDs of the batch being identified
+	batch []int
+	// cache holds the stash-box results of scenes already looked up in
+	// the current batch
+	cache map[int][]*models.ScrapedScene
 }
 
 type sceneFingerprintGetter interface {
 	GetScenesFingerprints(ctx context.Context, ids []int) ([]models.Fingerprints, error)
 }
 
-func (s stashboxSource) ScrapeScenes(ctx context.Context, sceneID int) ([]*models.ScrapedScene, error) {
+// setBatch sets the scene IDs that will be identified next, so that they
+// can be looked up in a single request.
+func (s *stashboxSource) setBatch(ids []int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.batch = ids
+	s.cache = nil
+}
+
+// lookup returns the stash-box results for the scene, querying the whole
+// current batch at once on the first call.
+func (s *stashboxSource) lookup(ctx context.Context, sceneID int) ([]*models.ScrapedScene, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cache != nil {
+		if res, ok := s.cache[sceneID]; ok {
+			return res, nil
+		}
+	}
+
+	ids := []int{sceneID}
+	if s.cache == nil && slices.Contains(s.batch, sceneID) {
+		ids = s.batch
+	}
+
+	results, err := s.query(ctx, ids)
+	if err != nil && len(ids) > 1 {
+		// the batch failed: fall back to this scene alone
+		logger.Warnf("stash-box batch lookup failed, retrying scene %d alone: %v", sceneID, err)
+		ids = []int{sceneID}
+		results, err = s.query(ctx, ids)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("error querying stash-box using scene ID %d: %w", sceneID, err)
+	}
+
+	if s.cache == nil {
+		s.cache = make(map[int][]*models.ScrapedScene)
+	}
+	for i, id := range ids {
+		if i < len(results) {
+			s.cache[id] = results[i]
+		}
+	}
+
+	return s.cache[sceneID], nil
+}
+
+func (s *stashboxSource) query(ctx context.Context, ids []int) ([][]*models.ScrapedScene, error) {
 	var fps []models.Fingerprints
 	if err := txn.WithReadTxn(ctx, s.txnManager, func(ctx context.Context) error {
 		var err error
-		fps, err = s.sceneFingerprintGetter.GetScenesFingerprints(ctx, []int{sceneID})
+		fps, err = s.sceneFingerprintGetter.GetScenesFingerprints(ctx, ids)
 		return err
 	}); err != nil {
 		return nil, fmt.Errorf("error getting scene fingerprints: %w", err)
 	}
 
-	results, err := s.FindSceneByFingerprints(ctx, fps[0])
+	return s.FindScenesByFingerprints(ctx, fps)
+}
+
+func (s *stashboxSource) ScrapeScenes(ctx context.Context, sceneID int) ([]*models.ScrapedScene, error) {
+	results, err := s.lookup(ctx, sceneID)
 	if err != nil {
-		return nil, fmt.Errorf("error querying stash-box using scene ID %d: %w", sceneID, err)
+		return nil, err
 	}
 
 	if err := txn.WithReadTxn(ctx, s.txnManager, func(ctx context.Context) error {
@@ -300,8 +485,47 @@ func (s stashboxSource) ScrapeScenes(ctx context.Context, sceneID int) ([]*model
 	return nil, nil
 }
 
-func (s stashboxSource) String() string {
+func (s *stashboxSource) String() string {
 	return fmt.Sprintf("stash-box %s", s.endpoint)
+}
+
+// sceneMatchInfoGetter returns the fingerprints and durations of a scene's
+// files, used to rank stash-box candidates.
+type sceneMatchInfoGetter struct {
+	repository models.SceneReader
+}
+
+func (g sceneMatchInfoGetter) GetSceneMatchInfo(ctx context.Context, sceneID int) (*identify.LocalMatchInfo, error) {
+	s, err := g.repository.Find(ctx, sceneID)
+	if err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, fmt.Errorf("scene with id %d not found", sceneID)
+	}
+
+	if err := s.LoadFiles(ctx, g.repository); err != nil {
+		return nil, err
+	}
+
+	ret := &identify.LocalMatchInfo{}
+	for _, f := range s.Files.List() {
+		if v := f.Fingerprints.Get(models.FingerprintTypeOshash); v != nil {
+			if h, ok := v.(string); ok {
+				ret.Oshashes = append(ret.Oshashes, strings.ToLower(h))
+			}
+		}
+		if v := f.Fingerprints.Get(models.FingerprintTypePhash); v != nil {
+			if h, ok := v.(int64); ok {
+				ret.Phashes = append(ret.Phashes, h)
+			}
+		}
+		if f.Duration > 0 {
+			ret.Durations = append(ret.Durations, f.Duration)
+		}
+	}
+
+	return ret, nil
 }
 
 type scraperSource struct {

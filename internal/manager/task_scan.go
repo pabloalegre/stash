@@ -623,6 +623,12 @@ func (f *scanFilter) Accept(ctx context.Context, path string, info fs.FileInfo, 
 		return false
 	}
 
+	// skip thumbnails, recycle bins and snapshots created by NAS systems
+	if fsutil.IsNASSystemPath(path) {
+		logger.Debugf("Skipping %s as it is a NAS system folder", path)
+		return false
+	}
+
 	s := f.stashPaths.GetStashFromDirPath(path)
 	if s == nil {
 		logger.Debugf("Skipping %s as it is not in the stash library", path)

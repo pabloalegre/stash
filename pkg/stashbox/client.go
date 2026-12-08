@@ -110,7 +110,7 @@ func NewClient(box models.StashBox, options ...ClientOption) *Client {
 	ret := &Client{
 		box:                  box,
 		maxRequestsPerMinute: DefaultMaxRequestsPerMinute,
-		httpClient:           http.DefaultClient,
+		httpClient:           newRetryHTTPClient(),
 	}
 
 	if box.MaxRequestsPerMinute > 0 {

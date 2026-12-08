@@ -295,7 +295,7 @@ input IdentifyMetadataOptionsInput {
   includeMalePerformers: Boolean @deprecated(reason: "Use performerGenders")
   "Filter to only include performers with these genders. If not provided, all genders are included."
   performerGenders: [GenderEnum!]
-  "defaults to true if not provided"
+  "defaults to true if not provided. When several candidates are returned, the best one is still used if it clearly matches the local fingerprints better than the rest"
   skipMultipleMatches: Boolean
   "tag to tag skipped multiple matches with"
   skipMultipleMatchTag: String
@@ -303,6 +303,8 @@ input IdentifyMetadataOptionsInput {
   skipSingleNamePerformers: Boolean
   "tag to tag skipped single name performers with"
   skipSingleNamePerformerTag: String
+  "tag to tag scenes that no source matched with"
+  noMatchTag: String
 }
 
 input IdentifySourceInput {
@@ -342,7 +344,7 @@ type IdentifyMetadataOptions {
   includeMalePerformers: Boolean @deprecated(reason: "Use performerGenders")
   "Filter to only include performers with these genders. If not provided, all genders are included."
   performerGenders: [GenderEnum!]
-  "defaults to true if not provided"
+  "defaults to true if not provided. When several candidates are returned, the best one is still used if it clearly matches the local fingerprints better than the rest"
   skipMultipleMatches: Boolean
   "tag to tag skipped multiple matches with"
   skipMultipleMatchTag: String
@@ -350,6 +352,8 @@ type IdentifyMetadataOptions {
   skipSingleNamePerformers: Boolean
   "tag to tag skipped single name performers with"
   skipSingleNamePerformerTag: String
+  "tag to tag scenes that no source matched with"
+  noMatchTag: String
 }
 
 type IdentifySource {

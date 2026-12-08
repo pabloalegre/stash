@@ -94,7 +94,7 @@ export const LibraryTasks: React.FC = () => {
       scanGeneratePreviews: false,
       scanGenerateImagePreviews: false,
       scanGenerateSprites: false,
-      scanGeneratePhashes: false,
+      scanGeneratePhashes: true,
       scanGenerateThumbnails: false,
       scanGenerateClipPreviews: false,
     };

@@ -47,6 +47,8 @@ type MetadataOptions struct {
 	SkipSingleNamePerformers *bool `json:"skipSingleNamePerformers"`
 	// ID of tag to tag skipped single name performers with
 	SkipSingleNamePerformerTag *string `json:"skipSingleNamePerformerTag"`
+	// ID of tag to tag scenes that no source matched with
+	NoMatchTag *string `json:"noMatchTag"`
 }
 
 type FieldOptions struct {

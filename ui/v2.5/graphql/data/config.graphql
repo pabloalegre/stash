@@ -155,6 +155,7 @@ fragment IdentifyMetadataOptionsData on IdentifyMetadataOptions {
   skipMultipleMatchTag
   skipSingleNamePerformers
   skipSingleNamePerformerTag
+  noMatchTag
 }
 
 fragment ScraperSourceData on ScraperSource {

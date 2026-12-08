@@ -55,43 +55,87 @@ type SceneIdentifier struct {
 	DefaultOptions              *MetadataOptions
 	Sources                     []ScraperSource
 	SceneUpdatePostHookExecutor SceneUpdatePostHookExecutor
+
+	// MatchInfoGetter is optional. When set, candidates returned by a source
+	// are ranked against the scene's local fingerprints and durations.
+	MatchInfoGetter MatchInfoGetter
+}
+
+// Outcome is the result of identifying a single scene.
+type Outcome int
+
+const (
+	// OutcomeIdentified means the scene was matched and updated.
+	OutcomeIdentified Outcome = iota
+	// OutcomeNoMatch means no source returned a result for the scene.
+	OutcomeNoMatch
+	// OutcomeMultipleMatches means the scene was skipped because a source
+	// returned several candidates and none was a confident pick.
+	OutcomeMultipleMatches
+	// OutcomeError means identification failed with an error.
+	OutcomeError
+)
+
+func (o Outcome) String() string {
+	switch o {
+	case OutcomeIdentified:
+		return "identified"
+	case OutcomeNoMatch:
+		return "no match"
+	case OutcomeMultipleMatches:
+		return "multiple matches"
+	default:
+		return "error"
+	}
 }
 
 func (t *SceneIdentifier) Identify(ctx context.Context, scene *models.Scene) error {
+	_, err := t.IdentifyWithOutcome(ctx, scene)
+	return err
+}
+
+// IdentifyWithOutcome identifies the scene and reports what happened.
+func (t *SceneIdentifier) IdentifyWithOutcome(ctx context.Context, scene *models.Scene) (Outcome, error) {
 	result, err := t.scrapeScene(ctx, scene)
 	var multipleMatchErr *MultipleMatchesFoundError
 	if err != nil {
 		if !errors.As(err, &multipleMatchErr) {
-			return err
+			return OutcomeError, err
 		}
 	}
 
 	if result == nil {
 		if multipleMatchErr != nil {
-			logger.Debugf("Identify skipped because multiple results returned for %s", scene.Path)
+			logger.Infof("Identify skipped %s: several candidates from %s and none clearly better", scene.Path, multipleMatchErr.Source.Name)
 
 			// find if the scene should be tagged for multiple results
 			options := t.getOptions(multipleMatchErr.Source)
 			if options.SkipMultipleMatchTag != nil && len(*options.SkipMultipleMatchTag) > 0 {
 				// Tag it with the multiple results tag
-				err := t.addTagToScene(ctx, scene, *options.SkipMultipleMatchTag)
-				if err != nil {
-					return err
+				if err := t.addTagToScene(ctx, scene, *options.SkipMultipleMatchTag); err != nil {
+					return OutcomeError, err
 				}
-				return nil
 			}
-		} else {
-			logger.Debugf("Unable to identify %s", scene.Path)
+			return OutcomeMultipleMatches, nil
 		}
-		return nil
+
+		logger.Infof("Unable to identify %s: no source returned a match", scene.Path)
+
+		options := t.getOptions(ScraperSource{})
+		if options.NoMatchTag != nil && len(*options.NoMatchTag) > 0 {
+			if err := t.addTagToScene(ctx, scene, *options.NoMatchTag); err != nil {
+				return OutcomeError, err
+			}
+		}
+		return OutcomeNoMatch, nil
 	}
 
 	// results were found, modify the scene
 	if err := t.modifyScene(ctx, scene, result); err != nil {
-		return fmt.Errorf("error modifying scene: %v", err)
+		return OutcomeError, fmt.Errorf("error modifying scene: %v", err)
 	}
 
-	return nil
+	return OutcomeIdentified, nil
 }
 
 type scrapeResult struct {
@@ -99,30 +143,71 @@ type scrapeResult struct {
 	source ScraperSource
 }
 
+func (t *SceneIdentifier) getMatchInfo(ctx context.Context, sceneID int) *LocalMatchInfo {
+	if t.MatchInfoGetter == nil {
+		return nil
+	}
+
+	var info *LocalMatchInfo
+	if err := txn.WithReadTxn(ctx, t.TxnManager, func(ctx context.Context) error {
+		var err error
+		info, err = t.MatchInfoGetter.GetSceneMatchInfo(ctx, sceneID)
+		return err
+	}); err != nil {
+		logger.Warnf("Could not load fingerprints of scene %d to rank candidates: %v", sceneID, err)
+		return nil
+	}
+
+	return info
+}
+
 func (t *SceneIdentifier) scrapeScene(ctx context.Context, scene *models.Scene) (*scrapeResult, error) {
+	var matchInfo *LocalMatchInfo
+	matchInfoLoaded := false
+
 	// iterate through the input sources
 	for _, source := range t.Sources {
 		// scrape using the source
 		results, err := source.Scraper.ScrapeScenes(ctx, scene.ID)
 		if err != nil {
-			logger.Errorf("error scraping from %v: %v", source.Scraper, err)
+			logger.Errorf("error scraping %s from %v: %v", scene.Path, source.Scraper, err)
 			continue
 		}
 
-		if len(results) > 0 {
-			options := t.getOptions(source)
-			if len(results) > 1 && utils.IsTrue(options.SkipMultipleMatches) {
-				return nil, &MultipleMatchesFoundError{
-					Source: source,
-				}
-			} else {
-				// if results were found then return
-				return &scrapeResult{
-					result: results[0],
-					source: source,
-				}, nil
+		if len(results) == 0 {
+			continue
+		}
+
+		if len(results) == 1 {
+			return &scrapeResult{
+				result: results[0],
+				source: source,
+			}, nil
+		}
+
+		// several candidates: rank them against the local files
+		if !matchInfoLoaded {
+			matchInfo = t.getMatchInfo(ctx, scene.ID)
+			matchInfoLoaded = true
+		}
+
+		ranked, confident := rankCandidates(matchInfo, results)
+
+		options := t.getOptions(source)
+		if utils.IsTrue(options.SkipMultipleMatches) && !confident {
+			return nil, &MultipleMatchesFoundError{
+				Source: source,
 			}
 		}
+
+		if confident {
+			logger.Debugf("Picked best of %d candidates for %s from %s", len(results), scene.Path, source.Name)
+		}
+
+		return &scrapeResult{
+			result: ranked[0],
+			source: source,
+		}, nil
 	}
 
 	return nil, nil
@@ -161,6 +246,9 @@ func (t *SceneIdentifier) getOptions(source ScraperSource) MetadataOptions {
 	}
 	if source.Options.SkipSingleNamePerformerTag != nil && len(*source.Options.SkipSingleNamePerformerTag) > 0 {
 		options.SkipSingleNamePerformerTag = source.Options.SkipSingleNamePerformerTag
+	}
+	if source.Options.NoMatchTag != nil && len(*source.Options.NoMatchTag) > 0 {
+		options.NoMatchTag = source.Options.NoMatchTag
 	}
 
 	return options
