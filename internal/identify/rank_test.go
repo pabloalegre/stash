@@ -100,6 +100,15 @@ func TestRankCandidates(t *testing.T) {
 			false,
 		},
 		{
+			"duplicate listing with far more consistent fingerprints wins",
+			[]*models.ScrapedScene{
+				candidate("copy", oshashFP(localOshash, 1200), phashFP(0, 1200), phashFP(30, 900), phashFP(30, 900), phashFP(30, 900)),
+				candidate("main", oshashFP(localOshash, 1200), phashFP(0, 1200), phashFP(1, 1201), phashFP(2, 1199)),
+			},
+			[]string{"main", "copy"},
+			true,
+		},
+		{
 			"no fingerprint match is not confident",
 			[]*models.ScrapedScene{
 				candidate("a", phashFP(20, 1200)),

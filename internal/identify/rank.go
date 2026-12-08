@@ -206,8 +206,20 @@ func isClearlyBetter(a, b candidateScore) bool {
 		return true
 	}
 
+	// The same video is often listed several times on a stash-box (studio
+	// site, ManyVids, PornHub...), and users submit the same file to each
+	// copy. Prefer the copy whose fingerprints agree with the file far more
+	// consistently.
+	if a.durationRatio-b.durationRatio >= minRatioLead || a.phashRatio-b.phashRatio >= minRatioLead {
+		return true
+	}
+
 	return false
 }
+
+// minRatioLead is how much higher the share of matching fingerprints of the
+// best candidate must be to pick it over another one that also matches.
+const minRatioLead = 0.3
 
 // rankCandidates sorts candidates from best to worst match against the
 // local files, and reports whether the first one is a confident pick over

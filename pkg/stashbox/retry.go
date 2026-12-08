@@ -88,7 +88,8 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 
-	retryable := !mutationRE.Match(body)
+	// a request without a host (an empty image URL) can never succeed
+	retryable := !mutationRE.Match(body) && req.URL != nil && req.URL.Host != ""
 	ctx := req.Context()
 
 	for attempt := 0; ; attempt++ {

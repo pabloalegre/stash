@@ -2,6 +2,7 @@ package stashbox
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -68,3 +69,22 @@ func TestRetryDelayHonoursRetryAfter(t *testing.T) {
 	assert.Equal(t, retryBaseDelay*4, retryDelay(2, nil))
 	assert.Equal(t, maxRetryDelay, retryDelay(0, &http.Response{Header: http.Header{"Retry-After": []string{"600"}}}))
 }
+
+func TestRetryTransportNoHost(t *testing.T) {
+	var calls int32
+	tr := &retryTransport{
+		base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			atomic.AddInt32(&calls, 1)
+			return nil, errors.New(`unsupported protocol scheme ""`)
+		}),
+		sleep: func(ctx context.Context, d time.Duration) error { return nil },
+	}
+	req, _ := http.NewRequest(http.MethodGet, "", nil)
+	_, err := tr.RoundTrip(req)
+	assert.Error(t, err)
+	assert.Equal(t, int32(1), atomic.LoadInt32(&calls))
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
