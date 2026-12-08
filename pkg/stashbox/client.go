@@ -54,7 +54,7 @@ func setApiKeyHeader(apiKey string) clientv2.RequestInterceptor {
 	}
 }
 
-func setUserAgentHeader() clientv2.RequestInterceptor {
+func userAgent() string {
 	version, githash, _ := build.Version()
 	v := version
 	if v == "" {
@@ -63,7 +63,11 @@ func setUserAgentHeader() clientv2.RequestInterceptor {
 	if v == "" {
 		v = "unknown"
 	}
-	ua := "stash/" + v
+	return "stash/" + v
+}
+
+func setUserAgentHeader() clientv2.RequestInterceptor {
+	ua := userAgent()
 
 	return func(ctx context.Context, req *http.Request, gqlInfo *clientv2.GQLRequestInfo, res interface{}, next clientv2.RequestInterceptorFunc) error {
 		req.Header.Set("User-Agent", ua)

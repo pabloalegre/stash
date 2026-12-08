@@ -1,9 +1,12 @@
 package stashbox
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 
 	"github.com/stashapp/stash/pkg/logger"
@@ -110,12 +113,12 @@ func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, pe
 	}
 
 	var res catalogScenesResponse
-	err := c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &res, map[string]any{"input": input})
+	raw, err := c.postCatalog(ctx, input, &res)
 	if err != nil && strings.Contains(err.Error(), "String cannot represent") {
 		// ThePornDB takes the ID as a plain string
 		input[field] = id
 		res = catalogScenesResponse{}
-		err = c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &res, map[string]any{"input": input})
+		raw, err = c.postCatalog(ctx, input, &res)
 	}
 	if err != nil {
 		return nil, err
@@ -123,13 +126,10 @@ func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, pe
 
 	if res.QueryScenes.Count > 0 && len(res.QueryScenes.Scenes) == 0 {
 		// diagnose stash-boxes whose answer does not have the expected shape
-		raw := map[string]any{}
-		_ = c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &raw, map[string]any{"input": input})
-		b, _ := json.Marshal(raw)
-		if len(b) > 2000 {
-			b = b[:2000]
+		if len(raw) > 2000 {
+			raw = raw[:2000]
 		}
-		logger.Warnf("stash-box catalog: %d scenes counted but none returned; answer: %s", res.QueryScenes.Count, b)
+		logger.Warnf("stash-box catalog: %d scenes counted but none returned; answer: %s", res.QueryScenes.Count, raw)
 	}
 
 	ret := &CatalogPage{Count: res.QueryScenes.Count}
@@ -174,4 +174,66 @@ func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, pe
 	}
 
 	return ret, nil
+}
+
+// postCatalog sends the catalog query with a plain HTTP request and decodes
+// the answer with encoding/json, which handles the nested anonymous types
+// of catalogScenesResponse. It returns the raw answer for diagnostics.
+func (c Client) postCatalog(ctx context.Context, input map[string]any, res *catalogScenesResponse) ([]byte, error) {
+	body, err := json.Marshal(map[string]any{
+		"operationName": "CatalogScenes",
+		"query":         catalogScenesDocument,
+		"variables":     map[string]any{"input": input},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if err := sharedLimiter(c.box.Endpoint, c.maxRequestsPerMinute).Wait(ctx); err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.box.Endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("ApiKey", c.box.APIKey)
+	req.Header.Set("User-Agent", userAgent())
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	var envelope struct {
+		Data   *catalogScenesResponse `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return raw, fmt.Errorf("HTTP %d: decoding answer: %w", resp.StatusCode, err)
+	}
+	if len(envelope.Errors) > 0 {
+		var msgs []string
+		for _, e := range envelope.Errors {
+			msgs = append(msgs, e.Message)
+		}
+		return raw, fmt.Errorf("%s", strings.Join(msgs, "; "))
+	}
+	if resp.StatusCode != http.StatusOK {
+		return raw, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if envelope.Data != nil {
+		*res = *envelope.Data
+	}
+	return raw, nil
 }
