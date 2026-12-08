@@ -29,6 +29,9 @@ type Client struct {
 
 	// tag patterns to be excluded
 	excludeTagRE []*regexp.Regexp
+
+	// tpdbAPIBase overrides ThePornDB's REST API base URL in tests
+	tpdbAPIBase string
 }
 
 type ClientOption func(*Client)

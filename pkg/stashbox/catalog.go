@@ -90,6 +90,10 @@ type CatalogFilter struct {
 // QueryCatalog lists the scenes of a performer or studio on the stash-box,
 // newest first.
 func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, perPage int) (*CatalogPage, error) {
+	if isThePornDB(c.box.Endpoint) {
+		return c.queryCatalogTPDB(ctx, filter, page, perPage)
+	}
+
 	var field, id string
 	switch {
 	case filter.PerformerID != "":

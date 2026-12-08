@@ -84,3 +84,30 @@ func TestQueryCatalogStringIDFallback(t *testing.T) {
 	assert.Len(t, calls, 2)
 	assert.Equal(t, "s1", calls[1])
 }
+
+func TestQueryCatalogThePornDB(t *testing.T) {
+	var gotPath, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path + "?" + r.URL.RawQuery
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"data":[{"id":"s1","title":"T","date":"2026-11-30","duration":1338,"url":"https://site/x","image":"https://img/x","site":{"name":"Site"},"performers":[{"name":"Sweetie Fox"}]},{"id":"s2","title":null,"duration":null}],"meta":{"total":2069}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(models.StashBox{Endpoint: "https://theporndb.net/graphql", APIKey: "k"})
+	c.tpdbAPIBase = srv.URL
+
+	page, err := c.QueryCatalog(context.Background(), CatalogFilter{PerformerID: "p-1"}, 2, 40)
+	if !assert.NoError(t, err) {
+		return
+	}
+	assert.Equal(t, "/performers/p-1/scenes?page=2&per_page=40", gotPath)
+	assert.Equal(t, "Bearer k", gotAuth)
+	assert.Equal(t, 2069, page.Count)
+	assert.Equal(t, CatalogScene{ID: "s1", Title: "T", Date: "2026-11-30", Duration: 1338, URL: "https://site/x", Image: "https://img/x", Studio: "Site", Performers: []string{"Sweetie Fox"}}, page.Scenes[0])
+	assert.Equal(t, CatalogScene{ID: "s2"}, page.Scenes[1])
+
+	_, err = c.QueryCatalog(context.Background(), CatalogFilter{StudioID: "st"}, 1, 10)
+	assert.NoError(t, err)
+	assert.Equal(t, "/sites/st/scenes?page=1&per_page=10", gotPath)
+}
