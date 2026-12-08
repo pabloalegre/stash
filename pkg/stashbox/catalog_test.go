@@ -3,9 +3,12 @@ package stashbox
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stashapp/stash/pkg/models"
@@ -97,11 +100,11 @@ func TestQueryCatalogThePornDB(t *testing.T) {
 	c := NewClient(models.StashBox{Endpoint: "https://theporndb.net/graphql", APIKey: "k"})
 	c.tpdbAPIBase = srv.URL
 
-	page, err := c.QueryCatalog(context.Background(), CatalogFilter{PerformerID: "p-1"}, 2, 40)
+	page, err := c.QueryCatalog(context.Background(), CatalogFilter{PerformerID: "p-1"}, 2, 20)
 	if !assert.NoError(t, err) {
 		return
 	}
-	assert.Equal(t, "/performers/p-1/scenes?page=2&per_page=40", gotPath)
+	assert.Equal(t, "/performers/p-1/scenes?page=2&per_page=20", gotPath)
 	assert.Equal(t, "Bearer k", gotAuth)
 	assert.Equal(t, 2069, page.Count)
 	assert.Equal(t, CatalogScene{ID: "s1", Title: "T", Date: "2026-11-30", Duration: 1338, URL: "https://site/x", Image: "https://img/x", Studio: "Site", Performers: []string{"Sweetie Fox"}}, page.Scenes[0])
@@ -110,4 +113,30 @@ func TestQueryCatalogThePornDB(t *testing.T) {
 	_, err = c.QueryCatalog(context.Background(), CatalogFilter{StudioID: "st"}, 1, 10)
 	assert.NoError(t, err)
 	assert.Equal(t, "/sites/st/scenes?page=1&per_page=10", gotPath)
+}
+
+func TestQueryCatalogThePornDBLargePage(t *testing.T) {
+	// 60 scenes in pages of 25; ask for the second page of 40 (items 40-59)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		assert.Equal(t, "25", r.URL.Query().Get("per_page"))
+		var items []string
+		for i := (p - 1) * 25; i < min(p*25, 60); i++ {
+			items = append(items, fmt.Sprintf(`{"id":"s%d"}`, i))
+		}
+		_, _ = fmt.Fprintf(w, `{"data":[%s],"meta":{"total":60}}`, strings.Join(items, ","))
+	}))
+	defer srv.Close()
+
+	c := NewClient(models.StashBox{Endpoint: "https://theporndb.net/graphql"})
+	c.tpdbAPIBase = srv.URL
+	page, err := c.QueryCatalog(context.Background(), CatalogFilter{PerformerID: "p"}, 2, 40)
+	if !assert.NoError(t, err) {
+		return
+	}
+	assert.Equal(t, 60, page.Count)
+	if assert.Len(t, page.Scenes, 20) {
+		assert.Equal(t, "s40", page.Scenes[0].ID)
+		assert.Equal(t, "s59", page.Scenes[19].ID)
+	}
 }

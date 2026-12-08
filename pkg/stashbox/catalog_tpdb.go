@@ -45,7 +45,39 @@ type tpdbScenesResponse struct {
 	} `json:"meta"`
 }
 
+// tpdbMaxPerPage is the largest page ThePornDB's REST API accepts.
+const tpdbMaxPerPage = 25
+
+// queryCatalogTPDB returns the requested page, fetching as many of
+// ThePornDB's smaller pages as it covers.
 func (c Client) queryCatalogTPDB(ctx context.Context, filter CatalogFilter, page, perPage int) (*CatalogPage, error) {
+	if perPage <= tpdbMaxPerPage {
+		return c.queryCatalogTPDBPage(ctx, filter, page, perPage)
+	}
+
+	start := (page - 1) * perPage
+	end := start + perPage
+	ret := &CatalogPage{}
+	for p := start/tpdbMaxPerPage + 1; (p-1)*tpdbMaxPerPage < end; p++ {
+		part, err := c.queryCatalogTPDBPage(ctx, filter, p, tpdbMaxPerPage)
+		if err != nil {
+			return nil, err
+		}
+		ret.Count = part.Count
+		for i, s := range part.Scenes {
+			idx := (p-1)*tpdbMaxPerPage + i
+			if idx >= start && idx < end {
+				ret.Scenes = append(ret.Scenes, s)
+			}
+		}
+		if len(part.Scenes) < tpdbMaxPerPage {
+			break
+		}
+	}
+	return ret, nil
+}
+
+func (c Client) queryCatalogTPDBPage(ctx context.Context, filter CatalogFilter, page, perPage int) (*CatalogPage, error) {
 	var path string
 	switch {
 	case filter.PerformerID != "":
