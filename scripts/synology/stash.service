@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=@STASH_USER@
 WorkingDirectory=@STASH_DIR@
+ExecStartPre=-+/bin/chmod o+rw /dev/dri/renderD128
 ExecStart=@STASH_DIR@/stash --config @STASH_DIR@/config/config.yml --nobrowser
 Restart=on-failure
 RestartSec=10
