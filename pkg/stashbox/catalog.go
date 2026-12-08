@@ -2,9 +2,11 @@ package stashbox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/stashapp/stash/pkg/logger"
 	"github.com/stashapp/stash/pkg/stashbox/graphql"
 )
 
@@ -117,6 +119,17 @@ func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, pe
 	}
 	if err != nil {
 		return nil, err
+	}
+
+	if res.QueryScenes.Count > 0 && len(res.QueryScenes.Scenes) == 0 {
+		// diagnose stash-boxes whose answer does not have the expected shape
+		raw := map[string]any{}
+		_ = c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &raw, map[string]any{"input": input})
+		b, _ := json.Marshal(raw)
+		if len(b) > 2000 {
+			b = b[:2000]
+		}
+		logger.Warnf("stash-box catalog: %d scenes counted but none returned; answer: %s", res.QueryScenes.Count, b)
 	}
 
 	ret := &CatalogPage{Count: res.QueryScenes.Count}
