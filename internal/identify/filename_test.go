@@ -117,3 +117,22 @@ func TestFilenameReleaseStyle(t *testing.T) {
 	got := MatchFilenameCandidates(info, []float64{1795}, []*models.ScrapedScene{other, tpdb})
 	assert.Equal(t, []*models.ScrapedScene{tpdb}, got)
 }
+
+func TestFilenameDoubleDash(t *testing.T) {
+	info := ParseFilename("/volume1/video/clasificar/hmf mona lisa--Were There’s Smoke There’s Fire.mp4")
+	assert.Equal(t, "hmf mona lisa", info.Studio)
+	assert.Equal(t, "Were There’s Smoke There’s Fire", info.Title)
+	assert.Contains(t, info.Queries(), "Were There’s Smoke There’s Fire")
+
+	right := fnScene("Were There's Smoke There's Fire", "2022-06-19", "Hot MILFs Fuck", 6046, "Mona Lisa", "Tyler Nixon")
+	wrongLength := fnScene("Where There's Smoke, There's Fire", "2018-02-23", "Elegant Anal", 2729, "Amirah Adara")
+	got := MatchFilenameCandidates(info, []float64{6046.97}, []*models.ScrapedScene{wrongLength, right})
+	assert.Equal(t, []*models.ScrapedScene{right}, got)
+	assert.True(t, studioMatches("hmf mona lisa", right), "hmf is the abbreviation of Hot MILFs Fuck")
+}
+
+func TestFilenameOneSidedDash(t *testing.T) {
+	assert.Equal(t, "Some Title", ParseFilename("/v/Studio -Some Title.mp4").Title)
+	assert.Equal(t, "Some Title", ParseFilename("/v/Studio- Some Title.mp4").Title)
+	assert.Equal(t, "Studio", ParseFilename("/v/Studio- Some Title.mp4").Studio)
+}

@@ -41,6 +41,10 @@ var (
 	// separators between performer names
 	performerSplitRE = regexp.MustCompile(`\s*(?:,|&|\+|\band\b|\bet\b|\by\b)\s*`)
 	spacesRE         = regexp.MustCompile(`\s+`)
+	// "--", or a dash with a space on one side only
+	doubleDashRE    = regexp.MustCompile(`\s*-{2,}\s*`)
+	spaceBeforeDash = regexp.MustCompile(`(\S)\s+-(\S)`)
+	spaceAfterDash  = regexp.MustCompile(`(\S)-\s+(\S)`)
 )
 
 // ParseFilename reads the studio, date, performers and title from a path.
@@ -79,6 +83,11 @@ func ParseFilename(path string) FilenameInfo {
 		name = longDateRE.ReplaceAllString(name, " ")
 		name = strings.NewReplacer("-", " ", ".", " ").Replace(name) + " " + date
 	}
+
+	// "a--b" and "a -b" are used as separators too
+	name = doubleDashRE.ReplaceAllString(name, " - ")
+	name = spaceBeforeDash.ReplaceAllString(name, "$1 - $2")
+	name = spaceAfterDash.ReplaceAllString(name, "$1 - $2")
 
 	// "Studio - date - performers - title"
 	parts := strings.Split(name, " - ")
@@ -144,14 +153,18 @@ func (f FilenameInfo) Queries() []string {
 	}
 	if f.Title != "" {
 		add(append(append([]string{f.Studio}, f.Performers...), f.Title)...)
+		// the title alone, when it is long enough to be specific
+		if len(strings.Fields(f.Title)) >= 3 {
+			add(f.Title)
+		}
 	}
 	if len(ret) == 0 {
 		add(f.Cleaned)
 	}
 
-	// at most two searches per scene, to be gentle with the stash-box server
-	if len(ret) > 2 {
-		ret = ret[:2]
+	// at most three searches per scene, to be gentle with the stash-box server
+	if len(ret) > 3 {
+		ret = ret[:3]
 	}
 	return ret
 }
@@ -203,7 +216,23 @@ func studioMatches(name string, c *models.ScrapedScene) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	return strings.Contains(a, b) || strings.Contains(b, a)
+	if strings.Contains(a, b) || strings.Contains(b, a) {
+		return true
+	}
+
+	// an abbreviation: "hmf" for "Hot MILFs Fuck"
+	initials := ""
+	for _, w := range words(c.Studio.Name) {
+		initials += w[:1]
+	}
+	if len(initials) >= 2 {
+		for _, w := range words(name) {
+			if w == initials {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func performerMatches(names []string, c *models.ScrapedScene) int {
@@ -269,7 +298,8 @@ func MatchFilenameCandidates(info FilenameInfo, durations []float64, candidates 
 		// 4K re-encodes and trimmed intros shift the length a little
 		durationOK := diff <= max(15, 0.02*maxOf(durations))
 		durationExact := diff <= 5
-		titleOK := info.Title != "" && c.Title != nil && wordOverlap(info.Title, *c.Title) >= 0.6
+		titleOK := info.Title != "" && c.Title != nil &&
+			max(wordOverlap(info.Title, *c.Title), wordOverlap(*c.Title, info.Title)) >= 0.6
 
 		accepted := false
 		switch {

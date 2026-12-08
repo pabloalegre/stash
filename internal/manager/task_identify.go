@@ -119,14 +119,53 @@ func (j *IdentifyJob) logSummary() {
 		total += n
 	}
 
-	logger.Infof("Identify finished: %d scenes processed, %d identified, %d without match, %d skipped for multiple matches, %d with errors",
+	logger.Infof("Identify finished: %d scenes processed, %d already identified, %d identified, %d without match, %d skipped for multiple matches, %d with errors",
 		total,
+		j.stats[outcomeAlreadyIdentified],
 		j.stats[identify.OutcomeIdentified],
 		j.stats[identify.OutcomeNoMatch],
 		j.stats[identify.OutcomeMultipleMatches],
 		j.stats[identify.OutcomeError],
 	)
 }
+
+// alreadyIdentified reports whether the scene is already linked to one of
+// the stash-box sources of the job. Such scenes are skipped when identifying
+// the whole library, so that running Identify again only looks at the scenes
+// still missing. Scenes asked for by ID are always identified.
+func (j *IdentifyJob) alreadyIdentified(ctx context.Context, s *models.Scene, sources []identify.ScraperSource) bool {
+	var endpoints []string
+	for _, src := range sources {
+		if src.RemoteSite != "" {
+			endpoints = append(endpoints, src.RemoteSite)
+		}
+	}
+	if len(endpoints) == 0 {
+		return false
+	}
+
+	r := instance.Repository
+	if err := r.WithReadTxn(ctx, func(ctx context.Context) error {
+		return s.LoadStashIDs(ctx, r.Scene)
+	}); err != nil {
+		logger.Warnf("Could not load stash IDs of %s: %v", s.Path, err)
+		return false
+	}
+
+	for _, sid := range s.StashIDs.List() {
+		if slices.Contains(endpoints, sid.Endpoint) {
+			j.statsMu.Lock()
+			j.stats[outcomeAlreadyIdentified]++
+			j.statsMu.Unlock()
+			return true
+		}
+	}
+	return false
+}
+
+// outcomeAlreadyIdentified counts scenes skipped because they already have
+// a stash ID from one of the sources.
+const outcomeAlreadyIdentified identify.Outcome = 100
 
 // identifyBatch identifies the scenes in order. Stash-box sources look the
 // whole batch up in a single request the first time they are asked about
@@ -231,6 +270,11 @@ func (j *IdentifyJob) identifyAllScenes(ctx context.Context, sources []identify.
 	var batch []*models.Scene
 	if err := scene.BatchProcess(ctx, r.Scene, sceneFilter, findFilter, func(scene *models.Scene) error {
 		if job.IsCancelled(ctx) {
+			return nil
+		}
+
+		if j.alreadyIdentified(ctx, scene, sources) {
+			j.progress.Increment()
 			return nil
 		}
 
