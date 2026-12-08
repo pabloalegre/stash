@@ -119,7 +119,36 @@ func ParseFilename(path string) FilenameInfo {
 	}
 
 	info.Cleaned = cleanWords(longDateRE.ReplaceAllString(strings.Join(parts, " "), " "))
+	if len(info.Performers) == 0 {
+		if n := trailingName(info.Title); n != "" {
+			info.Performers = []string{n}
+		}
+	}
 	return info
+}
+
+// nameWordRE is a capitalised word, as in a person's name.
+var nameWordRE = regexp.MustCompile(`^\p{Lu}[\p{Ll}'’]+$`)
+
+// trailingName returns the last run of two or three capitalised words in s,
+// such as "Monica Mavi" in "Gran casting porno con la española Monica Mavi".
+// Titles often end with the performer's name.
+func trailingName(s string) string {
+	ws := strings.Fields(s)
+	end := len(ws)
+	start := end
+	for start > 0 && nameWordRE.MatchString(ws[start-1]) {
+		start--
+	}
+	n := end - start
+	if n < 2 || start == 0 {
+		// not a name, or the whole title is capitalised
+		return ""
+	}
+	if n > 3 {
+		start = end - 3
+	}
+	return strings.Join(ws[start:end], " ")
 }
 
 func cleanWords(s string) string {
@@ -150,6 +179,10 @@ func (f FilenameInfo) Queries() []string {
 
 	if f.Studio != "" && f.Date != "" {
 		add(append([]string{f.Studio, f.Date}, f.Performers...)...)
+	}
+	if f.Date == "" && len(f.Performers) > 0 {
+		// titles are often translated on the stash-box; names are not
+		add(f.Performers...)
 	}
 	if f.Title != "" {
 		add(append(append([]string{f.Studio}, f.Performers...), f.Title)...)
@@ -252,6 +285,29 @@ func performerMatches(names []string, c *models.ScrapedScene) int {
 	return n
 }
 
+// performersInName counts the candidate's performers whose full name
+// appears in the file name.
+func performersInName(name string, c *models.ScrapedScene) int {
+	n := normalize(name)
+	if n == "" {
+		return 0
+	}
+	ret := 0
+	for _, p := range c.Performers {
+		if p == nil || p.Name == nil {
+			continue
+		}
+		// one-word names are too common to count
+		if len(strings.Fields(*p.Name)) < 2 {
+			continue
+		}
+		if pn := normalize(*p.Name); pn != "" && strings.Contains(n, pn) {
+			ret++
+		}
+	}
+	return ret
+}
+
 // durationDiff is the smallest difference in seconds between a local
 // duration and the candidate's durations, or +Inf if either is unknown.
 func durationDiff(local []float64, c *models.ScrapedScene) float64 {
@@ -293,7 +349,7 @@ func MatchFilenameCandidates(info FilenameInfo, durations []float64, candidates 
 
 		dateOK := info.Date != "" && c.Date != nil && *c.Date == info.Date
 		studioOK := studioMatches(info.Studio, c)
-		performers := performerMatches(info.Performers, c)
+		performers := max(performerMatches(info.Performers, c), performersInName(info.Cleaned, c))
 		diff := durationDiff(durations, c)
 		// 4K re-encodes and trimmed intros shift the length a little
 		durationOK := diff <= max(15, 0.02*maxOf(durations))
@@ -307,8 +363,9 @@ func MatchFilenameCandidates(info FilenameInfo, durations []float64, candidates 
 			// date plus studio, a performer or the length
 			accepted = studioOK || performers > 0 || durationOK
 		case info.Date == "":
-			// no date in the name: the length must agree closely
-			accepted = durationExact && (titleOK || (performers > 0 && studioOK))
+			// no date in the name: the length must agree closely, plus the
+			// title or a performer named in the file name
+			accepted = durationExact && (titleOK || performers > 0)
 		}
 
 		if info.Date != "" && c.Date != nil && *c.Date != info.Date {

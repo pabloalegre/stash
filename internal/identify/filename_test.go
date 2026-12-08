@@ -136,3 +136,22 @@ func TestFilenameOneSidedDash(t *testing.T) {
 	assert.Equal(t, "Some Title", ParseFilename("/v/Studio- Some Title.mp4").Title)
 	assert.Equal(t, "Studio", ParseFilename("/v/Studio- Some Title.mp4").Studio)
 }
+
+func TestFilenameTranslatedTitle(t *testing.T) {
+	info := ParseFilename("/volume1/video/clasificar/Gran casting porno con la española Monica Mavi.mp4")
+	assert.Equal(t, []string{"Monica Mavi"}, info.Performers)
+	assert.Equal(t, "Monica Mavi", info.Queries()[0])
+
+	right := fnScene("Great Porn Casting with Hot Spanish Babe Monica Mavi", "2023-05-04", "Mmm100 Studio", 2749, "Monica Mavi", "Terry Kemaco")
+	sameGirl := fnScene("Monica Mavi Gets Her Teen Pussy Pounded", "2020-03-29", "ChickPass Amateurs", 2419, "Monica Mavi")
+	noLength := fnScene("Dogging Around with Monica Mavi", "2018-08-22", "Very Voyeur", 0, "Monica Mavi")
+	got := MatchFilenameCandidates(info, []float64{2753.82}, []*models.ScrapedScene{sameGirl, noLength, right})
+	assert.Equal(t, []*models.ScrapedScene{right}, got)
+}
+
+func TestTrailingName(t *testing.T) {
+	assert.Equal(t, "Monica Mavi", trailingName("Gran casting porno con la española Monica Mavi"))
+	assert.Equal(t, "", trailingName("Very Hot Title"), "a fully capitalised title is not a name")
+	assert.Equal(t, "", trailingName("something with Name"), "one word is not enough")
+	assert.Equal(t, "Ana Maria Lopez", trailingName("video de Una Ana Maria Lopez"))
+}
