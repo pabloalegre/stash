@@ -1,17 +1,19 @@
 #!/bin/sh
 # Installs or updates Stash on a Synology NAS without Docker.
 #
-# Run on the NAS as root (sudo -i), from the folder that holds stash-linux:
-#   sh install.sh [STASH_DIR]
+# Copy stash-linux, install.sh and stash.service into the folder Stash will
+# live in (for example /volume1/Almacenamiento/stash) and run as root, either
+# with sudo over SSH or as a root task in DSM's Task Scheduler:
+#   sh /volume1/Almacenamiento/stash/install.sh
 #
-# STASH_DIR defaults to /volume1/stash. It holds the binary, config,
-# database, generated files and a static ffmpeg. A boot task or systemd
-# unit runs the binary as the "stash" user.
+# STASH_DIR defaults to the folder holding this script. It holds the binary,
+# config, database, generated files and ffmpeg. A systemd unit runs the
+# binary as the "stash" user, or as root if that user does not exist.
 set -eu
 
-STASH_DIR="${1:-/volume1/stash}"
-STASH_USER="${STASH_USER:-stash}"
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+STASH_DIR="${1:-$SRC_DIR}"
+STASH_USER="${STASH_USER:-stash}"
 BIN_SRC="${BIN_SRC:-$SRC_DIR/stash-linux}"
 
 if [ "$(id -u)" != "0" ]; then
@@ -30,12 +32,13 @@ if [ ! -f "$BIN_SRC" ]; then
 fi
 
 if ! id "$STASH_USER" >/dev/null 2>&1; then
-    echo "User $STASH_USER does not exist. Create it in Control Panel > User," >&2
-    echo "give it read access to your video folders and run this again." >&2
-    exit 1
+    echo "WARNING: user $STASH_USER does not exist, Stash will run as root." >&2
+    echo "Create it in Control Panel > User with read access to your videos" >&2
+    echo "and write access to $STASH_DIR, then run this again." >&2
+    STASH_USER=root
 fi
 
-echo "Installing into $STASH_DIR"
+echo "Installing into $STASH_DIR as $STASH_USER"
 mkdir -p "$STASH_DIR/config" "$STASH_DIR/generated" "$STASH_DIR/cache" \
          "$STASH_DIR/metadata" "$STASH_DIR/blobs" "$STASH_DIR/logs"
 
@@ -73,7 +76,8 @@ logout: true
 EOF
 fi
 
-chown -R "$STASH_USER" "$STASH_DIR"
+chown -R "$STASH_USER" "$STASH_DIR/stash" "$STASH_DIR/config" "$STASH_DIR/generated" \
+    "$STASH_DIR/cache" "$STASH_DIR/metadata" "$STASH_DIR/blobs" "$STASH_DIR/logs"
 
 # hardware transcoding on Intel (UHD 600 on the DS220+)
 if [ -e /dev/dri/renderD128 ]; then
