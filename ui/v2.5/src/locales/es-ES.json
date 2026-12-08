@@ -1755,6 +1755,7 @@
     "o_count_all": "Contar todo",
     "stash_id_endpoint_any": "Cualquier terminal",
     "missing_scenes": {
+        "tab": "Faltan",
         "title": "Escenas que faltan",
         "description": "Escenas de una actriz o un estudio en un stash-box que no están en tu biblioteca. Primero tienen que estar enlazados con el stash-box, por ejemplo identificando alguna de sus escenas.",
         "choose": "Elige una actriz o un estudio.",

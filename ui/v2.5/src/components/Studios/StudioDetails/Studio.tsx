@@ -70,6 +70,7 @@ const validTabs = [
   "performers",
   "groups",
   "childstudios",
+  "missing",
 ] as const;
 type TabKey = (typeof validTabs)[number];
 
@@ -257,6 +258,15 @@ const StudioTabs: React.FC<{
           studio={studio}
         />
       </Tab>
+
+      {studio.stash_ids.length > 0 && (
+        <Tab
+          eventKey="missing"
+          title={<FormattedMessage id="missing_scenes.tab" />}
+        >
+          <StashBoxCatalogList kind="studio" entityID={studio.id} />
+        </Tab>
+      )}
     </Tabs>
   );
 };

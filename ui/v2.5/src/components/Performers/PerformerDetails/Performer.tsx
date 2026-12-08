@@ -50,6 +50,7 @@ import { PatchComponent } from "src/patch";
 import { ILightboxImage } from "src/hooks/Lightbox/types";
 import { goBackOrReplace } from "src/utils/history";
 import { OCounterButton } from "src/components/Shared/CountButton";
+import { StashBoxCatalogList } from "src/components/MissingScenes/MissingScenes";
 
 interface IProps {
   performer: GQL.PerformerDataFragment;
@@ -68,6 +69,7 @@ const validTabs = [
   "images",
   "groups",
   "appearswith",
+  "missing",
 ] as const;
 type TabKey = (typeof validTabs)[number];
 
@@ -201,6 +203,15 @@ const PerformerTabs: React.FC<{
           performer={performer}
         />
       </Tab>
+
+      {performer.stash_ids.length > 0 && (
+        <Tab
+          eventKey="missing"
+          title={<FormattedMessage id="missing_scenes.tab" />}
+        >
+          <StashBoxCatalogList kind="performer" entityID={performer.id} />
+        </Tab>
+      )}
     </Tabs>
   );
 };

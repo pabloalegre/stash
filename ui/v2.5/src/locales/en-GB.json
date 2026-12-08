@@ -1779,6 +1779,7 @@
   "years_old": "years old",
   "zip_file_count": "Zip File Count",
   "missing_scenes": {
+    "tab": "Missing",
     "title": "Missing scenes",
     "description": "Scenes of a performer or studio on a stash-box that are not in your library. They must be linked to the stash-box first, for example by identifying one of their scenes.",
     "choose": "Choose a performer or studio.",
