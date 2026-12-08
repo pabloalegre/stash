@@ -1,0 +1,21 @@
+query StashBoxCatalog($input: StashBoxCatalogInput!) {
+  stashBoxCatalog(input: $input) {
+    endpoint
+    endpoints
+    count
+    in_library
+    scenes {
+      remote_id
+      title
+      date
+      code
+      duration
+      image
+      url
+      remote_url
+      studio
+      performers
+      local_scene_id
+    }
+  }
+}

@@ -83,6 +83,9 @@ const SceneFilenameParser = lazyComponent(
 const SceneDuplicateChecker = lazyComponent(
   () => import("./components/SceneDuplicateChecker/SceneDuplicateChecker")
 );
+const MissingScenes = lazyComponent(
+  () => import("./components/MissingScenes/MissingScenes")
+);
 
 const appleRendering = isPlatformUniquelyRenderedByApple();
 
@@ -272,6 +275,7 @@ export const App: React.FC = () => {
               path="/sceneDuplicateChecker"
               component={SceneDuplicateChecker}
             />
+            <Route path="/missingScenes" component={MissingScenes} />
             <Route path="/setup" component={Setup} />
             <Route path="/welcome" component={Welcome} />
             <Route path="/migrate" component={Migrate} />

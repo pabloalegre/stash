@@ -9,6 +9,7 @@ on:
       - develop
       - master
       - mejoras-identificacion
+      - escenas-que-faltan
   workflow_dispatch:
 
 concurrency:

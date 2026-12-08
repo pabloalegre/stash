@@ -36,3 +36,41 @@ input StashBoxDraftSubmissionInput {
   stash_box_index: Int @deprecated(reason: "use stash_box_endpoint")
   stash_box_endpoint: String
 }
+
+input StashBoxCatalogInput {
+  "Local performer whose stash-box catalog to list"
+  performer_id: ID
+  "Local studio whose stash-box catalog to list"
+  studio_id: ID
+  "Stash-box to query. Defaults to the first configured stash-box the performer or studio is linked to"
+  stash_box_endpoint: String
+  page: Int
+  per_page: Int
+}
+
+type StashBoxCatalogScene {
+  remote_id: String!
+  title: String!
+  date: String!
+  code: String!
+  duration: Int!
+  image: String!
+  "Official page of the scene, usually on the studio's site"
+  url: String!
+  "Page of the scene on the stash-box"
+  remote_url: String!
+  studio: String!
+  performers: [String!]!
+  "Local scene linked to this stash-box scene, if any"
+  local_scene_id: ID
+}
+
+type StashBoxCatalogResult {
+  endpoint: String!
+  "Stash-boxes the performer or studio is linked to, for switching"
+  endpoints: [String!]!
+  count: Int!
+  "Number of scenes of this page already in the library"
+  in_library: Int!
+  scenes: [StashBoxCatalogScene!]!
+}

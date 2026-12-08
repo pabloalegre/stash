@@ -1777,5 +1777,17 @@
   "weight": "Weight",
   "weight_kg": "Weight (kg)",
   "years_old": "years old",
-  "zip_file_count": "Zip File Count"
+  "zip_file_count": "Zip File Count",
+  "missing_scenes": {
+    "title": "Missing scenes",
+    "description": "Scenes of a performer or studio on a stash-box that are not in your library. They must be linked to the stash-box first, for example by identifying one of their scenes.",
+    "choose": "Choose a performer or studio.",
+    "summary": "{count} scenes on {endpoint}. On this page: {shown}, of which {inLibrary} are in your library.",
+    "none_missing": "You have every scene on this page.",
+    "only_missing": "Only scenes I don't have",
+    "in_library": "In library",
+    "missing": "Missing",
+    "stash_box_page": "Stash-box page",
+    "untitled": "Untitled {id}"
+  }
 }

@@ -1,0 +1,58 @@
+package stashbox
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stashapp/stash/pkg/models"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestQueryCatalog(t *testing.T) {
+	var gotVars map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		_ = json.Unmarshal(b, &req)
+		gotVars = req.Variables
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"queryScenes":{"count":2,"scenes":[
+			{"id":"a","title":"First","code":"X1","date":"2026-01-02","duration":1800,
+			 "urls":[{"url":"https://other.example/a","type":"FANSITE"},{"url":"https://studio.example/a","type":"STUDIO"}],
+			 "images":[{"url":"https://img/portrait","width":400,"height":600},{"url":"https://img/wide","width":1280,"height":720}],
+			 "studio":{"name":"Studio"},"performers":[{"performer":{"name":"Jane"}}]},
+			{"id":"b","title":null,"date":null,"duration":null,"urls":[],"images":[],"studio":null,"performers":[]}
+		]}}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(models.StashBox{Endpoint: srv.URL, APIKey: "k"})
+	page, err := c.QueryCatalog(context.Background(), CatalogFilter{PerformerID: "p1"}, 2, 40)
+	if !assert.NoError(t, err) {
+		return
+	}
+
+	input := gotVars["input"].(map[string]any)
+	assert.Equal(t, float64(2), input["page"])
+	assert.Equal(t, "DATE", input["sort"])
+	assert.Equal(t, "DESC", input["direction"])
+	assert.Equal(t, []any{"p1"}, input["performers"].(map[string]any)["value"])
+	assert.Nil(t, input["studios"])
+
+	assert.Equal(t, 2, page.Count)
+	assert.Equal(t, CatalogScene{
+		ID: "a", Title: "First", Code: "X1", Date: "2026-01-02", Duration: 1800,
+		Image: "https://img/wide", URL: "https://studio.example/a", Studio: "Studio", Performers: []string{"Jane"},
+	}, page.Scenes[0])
+	assert.Equal(t, CatalogScene{ID: "b"}, page.Scenes[1])
+
+	_, err = c.QueryCatalog(context.Background(), CatalogFilter{}, 1, 40)
+	assert.Error(t, err)
+}

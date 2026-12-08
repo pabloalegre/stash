@@ -46,6 +46,16 @@ export const SettingsToolsPanel: React.FC = () => {
               </Link>
             }
           />
+
+          <Setting
+            heading={
+              <Link to="/missingScenes">
+                <Button>
+                  <FormattedMessage id="missing_scenes.title" />
+                </Button>
+              </Link>
+            }
+          />
         </SettingsToolsSection>
       </SettingSection>
     </>

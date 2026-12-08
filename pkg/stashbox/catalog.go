@@ -1,0 +1,157 @@
+package stashbox
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/stashapp/stash/pkg/stashbox/graphql"
+)
+
+// CatalogScene is a light view of a stash-box scene, used to list the
+// catalog of a performer or studio.
+type CatalogScene struct {
+	ID         string
+	Title      string
+	Date       string
+	Code       string
+	Duration   int
+	Image      string
+	URL        string
+	Studio     string
+	Performers []string
+}
+
+// CatalogPage is one page of a performer's or studio's catalog.
+type CatalogPage struct {
+	Count  int
+	Scenes []CatalogScene
+}
+
+const catalogScenesDocument = `query CatalogScenes ($input: SceneQueryInput!) {
+	queryScenes(input: $input) {
+		count
+		scenes {
+			id
+			title
+			code
+			date
+			duration
+			urls { url type }
+			images { url width height }
+			studio { name }
+			performers { performer { name } }
+		}
+	}
+}
+`
+
+type catalogScenesResponse struct {
+	QueryScenes struct {
+		Count  int `json:"count"`
+		Scenes []struct {
+			ID       string  `json:"id"`
+			Title    *string `json:"title"`
+			Code     *string `json:"code"`
+			Date     *string `json:"date"`
+			Duration *int    `json:"duration"`
+			Urls     []struct {
+				URL  string `json:"url"`
+				Type string `json:"type"`
+			} `json:"urls"`
+			Images []struct {
+				URL    string `json:"url"`
+				Width  int    `json:"width"`
+				Height int    `json:"height"`
+			} `json:"images"`
+			Studio *struct {
+				Name string `json:"name"`
+			} `json:"studio"`
+			Performers []struct {
+				Performer struct {
+					Name string `json:"name"`
+				} `json:"performer"`
+			} `json:"performers"`
+		} `json:"scenes"`
+	} `json:"queryScenes"`
+}
+
+// CatalogFilter selects whose catalog to list.
+type CatalogFilter struct {
+	PerformerID string
+	StudioID    string
+}
+
+// QueryCatalog lists the scenes of a performer or studio on the stash-box,
+// newest first.
+func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, perPage int) (*CatalogPage, error) {
+	input := graphql.SceneQueryInput{
+		Page:      page,
+		PerPage:   perPage,
+		Sort:      graphql.SceneSortEnumDate,
+		Direction: graphql.SortDirectionEnumDesc,
+	}
+
+	switch {
+	case filter.PerformerID != "":
+		input.Performers = &graphql.MultiIDCriterionInput{
+			Value:    []string{filter.PerformerID},
+			Modifier: graphql.CriterionModifierIncludes,
+		}
+	case filter.StudioID != "":
+		input.Studios = &graphql.MultiIDCriterionInput{
+			Value:    []string{filter.StudioID},
+			Modifier: graphql.CriterionModifierIncludes,
+		}
+	default:
+		return nil, fmt.Errorf("a performer or studio is required")
+	}
+
+	var res catalogScenesResponse
+	vars := map[string]any{"input": input}
+	if err := c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &res, vars); err != nil {
+		return nil, err
+	}
+
+	ret := &CatalogPage{Count: res.QueryScenes.Count}
+	for _, s := range res.QueryScenes.Scenes {
+		cs := CatalogScene{ID: s.ID}
+		if s.Title != nil {
+			cs.Title = *s.Title
+		}
+		if s.Code != nil {
+			cs.Code = *s.Code
+		}
+		if s.Date != nil {
+			cs.Date = *s.Date
+		}
+		if s.Duration != nil {
+			cs.Duration = *s.Duration
+		}
+		for _, u := range s.Urls {
+			// prefer the studio's own page
+			if cs.URL == "" || u.Type == "STUDIO" {
+				cs.URL = u.URL
+			}
+		}
+		// pick the widest landscape image
+		best := -1
+		for _, img := range s.Images {
+			if img.Width >= img.Height && img.Width > best {
+				best = img.Width
+				cs.Image = img.URL
+			}
+		}
+		if cs.Image == "" && len(s.Images) > 0 {
+			cs.Image = s.Images[0].URL
+		}
+		if s.Studio != nil {
+			cs.Studio = s.Studio.Name
+		}
+		for _, p := range s.Performers {
+			cs.Performers = append(cs.Performers, p.Performer.Name)
+		}
+		ret.Scenes = append(ret.Scenes, cs)
+	}
+
+	return ret, nil
+}

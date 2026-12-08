@@ -1,0 +1,23 @@
+.missing-scenes {
+  .missing-scenes-select {
+    max-width: 30rem;
+  }
+
+  .missing-scenes-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+
+  .missing-scene-image {
+    aspect-ratio: 16 / 9;
+    background-color: rgba(0, 0, 0, 0.3);
+    object-fit: cover;
+    width: 100%;
+  }
+
+  .missing-scene-title {
+    display: block;
+    font-weight: bold;
+  }
+}

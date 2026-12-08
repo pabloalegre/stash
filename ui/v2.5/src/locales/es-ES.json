@@ -1753,5 +1753,17 @@
     "scene_marker_count": "Recuento de marcadores de escena",
     "performer_count_all": "Total de Intérpretes",
     "o_count_all": "Contar todo",
-    "stash_id_endpoint_any": "Cualquier terminal"
+    "stash_id_endpoint_any": "Cualquier terminal",
+    "missing_scenes": {
+        "title": "Escenas que faltan",
+        "description": "Escenas de una actriz o un estudio en un stash-box que no están en tu biblioteca. Primero tienen que estar enlazados con el stash-box, por ejemplo identificando alguna de sus escenas.",
+        "choose": "Elige una actriz o un estudio.",
+        "summary": "{count} escenas en {endpoint}. En esta página: {shown}, de las que {inLibrary} ya tienes.",
+        "none_missing": "Tienes todas las escenas de esta página.",
+        "only_missing": "Solo las que no tengo",
+        "in_library": "En la biblioteca",
+        "missing": "Falta",
+        "stash_box_page": "Ficha en el stash-box",
+        "untitled": "Sin título {id}"
+    }
 }

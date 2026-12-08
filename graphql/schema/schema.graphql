@@ -1,5 +1,8 @@
 "The query root for this schema"
 type Query {
+  "Scenes of a performer or studio on a stash-box, newest first, marking the ones already in the library"
+  stashBoxCatalog(input: StashBoxCatalogInput!): StashBoxCatalogResult!
+
   # Filters
   findSavedFilter(id: ID!): SavedFilter
   findSavedFilters(mode: FilterMode): [SavedFilter!]!
