@@ -3,6 +3,7 @@ package stashbox
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/stashapp/stash/pkg/stashbox/graphql"
 )
@@ -84,31 +85,37 @@ type CatalogFilter struct {
 // QueryCatalog lists the scenes of a performer or studio on the stash-box,
 // newest first.
 func (c Client) QueryCatalog(ctx context.Context, filter CatalogFilter, page, perPage int) (*CatalogPage, error) {
-	input := graphql.SceneQueryInput{
-		Page:      page,
-		PerPage:   perPage,
-		Sort:      graphql.SceneSortEnumDate,
-		Direction: graphql.SortDirectionEnumDesc,
-	}
-
+	var field, id string
 	switch {
 	case filter.PerformerID != "":
-		input.Performers = &graphql.MultiIDCriterionInput{
-			Value:    []string{filter.PerformerID},
-			Modifier: graphql.CriterionModifierIncludes,
-		}
+		field, id = "performers", filter.PerformerID
 	case filter.StudioID != "":
-		input.Studios = &graphql.MultiIDCriterionInput{
-			Value:    []string{filter.StudioID},
-			Modifier: graphql.CriterionModifierIncludes,
-		}
+		field, id = "studios", filter.StudioID
 	default:
 		return nil, fmt.Errorf("a performer or studio is required")
 	}
 
+	input := map[string]any{
+		"page":      page,
+		"per_page":  perPage,
+		"sort":      graphql.SceneSortEnumDate,
+		"direction": graphql.SortDirectionEnumDesc,
+		// stash-box (StashDB) takes an ID criterion
+		field: graphql.MultiIDCriterionInput{
+			Value:    []string{id},
+			Modifier: graphql.CriterionModifierIncludes,
+		},
+	}
+
 	var res catalogScenesResponse
-	vars := map[string]any{"input": input}
-	if err := c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &res, vars); err != nil {
+	err := c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &res, map[string]any{"input": input})
+	if err != nil && strings.Contains(err.Error(), "String cannot represent") {
+		// ThePornDB takes the ID as a plain string
+		input[field] = id
+		res = catalogScenesResponse{}
+		err = c.client.Client.Post(ctx, "CatalogScenes", catalogScenesDocument, &res, map[string]any{"input": input})
+	}
+	if err != nil {
 		return nil, err
 	}
 

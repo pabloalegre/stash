@@ -56,3 +56,31 @@ func TestQueryCatalog(t *testing.T) {
 	_, err = c.QueryCatalog(context.Background(), CatalogFilter{}, 1, 40)
 	assert.Error(t, err)
 }
+
+func TestQueryCatalogStringIDFallback(t *testing.T) {
+	var calls []any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var req struct {
+			Variables map[string]map[string]any `json:"variables"`
+		}
+		_ = json.Unmarshal(b, &req)
+		v := req.Variables["input"]["studios"]
+		calls = append(calls, v)
+		w.Header().Set("Content-Type", "application/json")
+		if _, ok := v.(string); !ok {
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Variable \"$input\" got invalid value at \"input.studios\"; String cannot represent a non string value"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"queryScenes":{"count":1,"scenes":[{"id":"x","title":"T"}]}}}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(models.StashBox{Endpoint: srv.URL})
+	page, err := c.QueryCatalog(context.Background(), CatalogFilter{StudioID: "s1"}, 1, 10)
+	if assert.NoError(t, err) {
+		assert.Equal(t, 1, page.Count)
+	}
+	assert.Len(t, calls, 2)
+	assert.Equal(t, "s1", calls[1])
+}
