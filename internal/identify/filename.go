@@ -184,6 +184,10 @@ func (f FilenameInfo) Queries() []string {
 		// titles are often translated on the stash-box; names are not
 		add(f.Performers...)
 	}
+	if short := shortTitle(f.Title); short != "" {
+		// a long name is often a title followed by a list of tags
+		add(short)
+	}
 	if f.Title != "" {
 		add(append(append([]string{f.Studio}, f.Performers...), f.Title)...)
 		// the title alone, when it is long enough to be specific
@@ -200,6 +204,26 @@ func (f FilenameInfo) Queries() []string {
 		ret = ret[:3]
 	}
 	return ret
+}
+
+// noiseWords are prefixes uploaders add that are not part of a title.
+var noiseWords = map[string]bool{
+	"new": true, "onlyfans": true, "leaked": true, "leak": true, "premium": true,
+	"exclusive": true, "full": true, "video": true, "xxx": true,
+}
+
+// shortTitle returns the first words of a long title, without leading
+// noise words, or "" if the title is already short.
+func shortTitle(title string) string {
+	const maxWords = 8
+	ws := strings.Fields(title)
+	for len(ws) > 0 && noiseWords[strings.ToLower(ws[0])] {
+		ws = ws[1:]
+	}
+	if len(ws) <= maxWords {
+		return ""
+	}
+	return strings.Join(ws[:maxWords], " ")
 }
 
 // normalize lowercases s, strips accents and keeps only letters and digits.
@@ -285,6 +309,15 @@ func performerMatches(names []string, c *models.ScrapedScene) int {
 	return n
 }
 
+// titleInName reports whether nearly every word of the candidate's title,
+// at least four of them, appears in the file name.
+func titleInName(name string, c *models.ScrapedScene) bool {
+	if c.Title == nil || len(words(*c.Title)) < 4 {
+		return false
+	}
+	return wordOverlap(*c.Title, name) >= 0.9
+}
+
 // performersInName counts the candidate's performers whose full name
 // appears in the file name.
 func performersInName(name string, c *models.ScrapedScene) int {
@@ -364,8 +397,10 @@ func MatchFilenameCandidates(info FilenameInfo, durations []float64, candidates 
 			accepted = studioOK || performers > 0 || durationOK
 		case info.Date == "":
 			// no date in the name: the length must agree closely, plus the
-			// title or a performer named in the file name
-			accepted = durationExact && (titleOK || performers > 0)
+			// title or a performer named in the file name; a title found
+			// whole in the file name allows a looser length
+			accepted = (durationExact && (titleOK || performers > 0)) ||
+				(durationOK && titleInName(info.Cleaned, c))
 		}
 
 		if info.Date != "" && c.Date != nil && *c.Date != info.Date {
