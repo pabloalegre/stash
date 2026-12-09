@@ -155,3 +155,16 @@ func TestTrailingName(t *testing.T) {
 	assert.Equal(t, "", trailingName("something with Name"), "one word is not enough")
 	assert.Equal(t, "Ana Maria Lopez", trailingName("video de Una Ana Maria Lopez"))
 }
+
+func TestFilenameTitleWithTags(t *testing.T) {
+	info := ParseFilename("/volume1/video/NEW.OnlyFans.Petite.Milf.Gets.Wrecked.By.2.Fit.Bbc.Dp.Domination.Anal.BigDicks.BigTits.Blowjob.Brunette.swallow.cumshot.black.Hotwife.group.Threesome.orgy.gangbang.lingerie.artporn.milf.french.facial.interracia.mp4")
+	assert.Equal(t, "Petite Milf Gets Wrecked By 2 Fit Bbc", info.Queries()[0])
+
+	right := fnScene("Petite MILF Gets Wrecked By 2 Fit BBC - DP Domination", "2026-07-11", "Manyvids: Trixieloveqos", 2144, "Trixie Love Qos")
+	got := MatchFilenameCandidates(info, []float64{2149.2}, []*models.ScrapedScene{right})
+	assert.Equal(t, []*models.ScrapedScene{right}, got)
+
+	// a short generic title is not enough with a loose length
+	generic := fnScene("Petite Milf", "2026-07-11", "Other", 2140)
+	assert.Empty(t, MatchFilenameCandidates(info, []float64{2149.2}, []*models.ScrapedScene{generic}))
+}
