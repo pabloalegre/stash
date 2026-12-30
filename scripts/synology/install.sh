@@ -46,7 +46,25 @@ mkdir -p "$STASH_DIR/config" "$STASH_DIR/generated" "$STASH_DIR/cache" \
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet stash 2>/dev/null; then
     systemctl stop stash
 fi
-pkill -f "$STASH_DIR/stash " 2>/dev/null || true
+# also stop copies that systemd did not start (older setups launched Stash from
+# Task Scheduler): one of those would keep the port and the old version running
+stash_pids() {
+    for p in /proc/[0-9]*; do
+        case "$(readlink "$p/exe" 2>/dev/null || true)" in
+            "$STASH_DIR/stash"|"$STASH_DIR/stash (deleted)") echo "${p#/proc/}" ;;
+        esac
+    done
+}
+for pid in $(stash_pids); do kill "$pid" 2>/dev/null || true; done
+i=0
+while [ -n "$(stash_pids)" ]; do
+    i=$((i + 1))
+    if [ "$i" -gt 30 ]; then
+        echo "Stash is still running (pid $(stash_pids | tr '\n' ' ')); stop it and run this again." >&2
+        exit 1
+    fi
+    sleep 1
+done
 
 install -m 0755 "$BIN_SRC" "$STASH_DIR/stash.new"
 mv -f "$STASH_DIR/stash.new" "$STASH_DIR/stash"
