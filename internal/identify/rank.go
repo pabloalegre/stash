@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"math/bits"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -252,5 +253,68 @@ func rankCandidates(local *LocalMatchInfo, candidates []*models.ScrapedScene) ([
 		return ret, true
 	}
 
-	return ret, isClearlyBetter(list[0].score, list[1].score)
+	if isClearlyBetter(list[0].score, list[1].score) {
+		return ret, true
+	}
+
+	// The same video published on several sites (ManyVids, PornHub, OnlyFans)
+	// is listed once per site, usually under different titles. When every
+	// candidate still in contention matches the file, its name tells which
+	// listing it came from.
+	var tied []*models.ScrapedScene
+	for _, s := range list {
+		if s.score.phashMatches == 0 && s.score.oshashMatches == 0 {
+			continue
+		}
+		if s.score.durationMatches == 0 {
+			// not certain to be the same video
+			return ret, false
+		}
+		tied = append(tied, s.scene)
+	}
+	if best := pickByTitle(local, tied); best != nil {
+		i := slices.Index(ret, best)
+		ret = slices.Insert(slices.Delete(ret, i, i+1), 0, best)
+		return ret, true
+	}
+
+	return ret, false
+}
+
+// minTitleLength is the shortest title, in letters and digits, that is
+// specific enough to be recognised in a file name.
+const minTitleLength = 12
+
+// pickByTitle returns the only candidate whose whole title appears in the
+// name of a local file. If several do, the published duration decides. It
+// returns nil if no single candidate stands out.
+func pickByTitle(local *LocalMatchInfo, candidates []*models.ScrapedScene) *models.ScrapedScene {
+	var named []*models.ScrapedScene
+	for _, c := range candidates {
+		if c.Title == nil {
+			continue
+		}
+		title := normalize(*c.Title)
+		if len(title) < minTitleLength {
+			continue
+		}
+		if slices.ContainsFunc(local.Paths, func(path string) bool {
+			return strings.Contains(normalize(filepath.Base(path)), title)
+		}) {
+			named = append(named, c)
+		}
+	}
+
+	if len(named) > 1 {
+		named = slices.DeleteFunc(named, func(c *models.ScrapedScene) bool {
+			return c.Duration == nil || !slices.ContainsFunc(local.Durations, func(d float64) bool {
+				return math.Abs(float64(*c.Duration)-d) <= maxDurationDiff
+			})
+		})
+	}
+
+	if len(named) == 1 {
+		return named[0]
+	}
+	return nil
 }

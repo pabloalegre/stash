@@ -1,6 +1,25 @@
-name: FAKings (actrices)
-# Performer search for the FAKNetwork sites. The community FaKings scraper only
-# covers scenes. Uses the Python standard library only.
+name: FAKings (por nombre)
+# For the FAKNetwork sites: searches performers, and finds the scene of files
+# named after a performer ("Zulema Torres.mp4") by their length. The community
+# FaKings scraper does neither. Uses the Python standard library only.
+sceneByFragment:
+  action: script
+  script:
+    - python
+    - FAKingsActrices.py
+    - scene-by-fragment
+sceneByName:
+  action: script
+  script:
+    - python
+    - FAKingsActrices.py
+    - scene-by-name
+sceneByQueryFragment:
+  action: script
+  script:
+    - python
+    - FAKingsActrices.py
+    - scene-by-query-fragment
 performerByName:
   action: script
   script:

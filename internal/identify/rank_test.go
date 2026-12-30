@@ -226,3 +226,43 @@ func TestSceneIdentifier_scrapeScene_ranking(t *testing.T) {
 		})
 	}
 }
+
+// The same video listed on several sites is picked by the file's name.
+func TestRankCandidatesByTitle(t *testing.T) {
+	withDuration := func(s *models.ScrapedScene, d int) *models.ScrapedScene {
+		s.Duration = &d
+		return s
+	}
+	local := &LocalMatchInfo{
+		Paths:     []string{"/video/Sweetie Fox 2/107 - Sexy Fox POW Blowjob&Deepthroat.mp4"},
+		Phashes:   []int64{localPhash},
+		Durations: []float64{230},
+	}
+
+	ranked, confident := rankCandidates(local, []*models.ScrapedScene{
+		candidate("Solo School Girl", phashFP(0, 230)),
+		candidate("Sexy Fox Pow Blowjob&Deepthroat", phashFP(0, 230)),
+	})
+	assert.True(t, confident)
+	assert.Equal(t, []string{"Sexy Fox Pow Blowjob&Deepthroat", "Solo School Girl"}, titles(ranked))
+
+	// same title on both sites: the published length decides
+	ranked, confident = rankCandidates(local, []*models.ScrapedScene{
+		withDuration(candidate("Sexy Fox Pow Blowjob & Deepthroat", phashFP(0, 230)), 210),
+		withDuration(candidate("Sexy Fox Pow Blowjob&Deepthroat", phashFP(0, 230)), 229),
+	})
+	assert.True(t, confident)
+	assert.Equal(t, "Sexy Fox Pow Blowjob&Deepthroat", *ranked[0].Title)
+
+	// no title in the name, or a phash match of another length: not sure
+	_, confident = rankCandidates(local, []*models.ScrapedScene{
+		candidate("Solo School Girl", phashFP(0, 230)),
+		candidate("Another Long Title", phashFP(0, 230)),
+	})
+	assert.False(t, confident)
+	_, confident = rankCandidates(local, []*models.ScrapedScene{
+		candidate("Sexy Fox Pow Blowjob&Deepthroat", phashFP(0, 500)),
+		candidate("Solo School Girl", phashFP(0, 500)),
+	})
+	assert.False(t, confident)
+}
