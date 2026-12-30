@@ -4,7 +4,7 @@
 # DSM's own Python is not touched. Run as root:
 #   sh update.sh [/volume1/Almacenamiento/stash]
 #
-# WITH_STASH=0 only installs Python; WITH_PYTHON=0 only updates Stash.
+# Skip parts with WITH_PYTHON=0, WITH_SCRAPERS=0 or WITH_STASH=0.
 set -eu
 
 STASH_DIR="${1:-/volume1/Almacenamiento/stash}"
@@ -42,7 +42,9 @@ export STASH_USER
 TMP="$(mktemp -d "$STASH_DIR/.update.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
-if [ "${WITH_PYTHON:-1}" = "1" ]; then
+# skipped when this version is already there
+if [ "${WITH_PYTHON:-1}" = "1" ] &&
+    [ "$("$STASH_DIR/python/bin/python3.14" -c 'import platform; print(platform.python_version())' 2>/dev/null || true)" != "$PY_VERSION" ]; then
     echo "Installing Python $PY_VERSION into $STASH_DIR/python"
     curl -fsSL -o "$TMP/python.tar.gz" "$PY_URL"
     echo "$PY_SHA256  $TMP/python.tar.gz" | sha256sum -c -
@@ -55,6 +57,20 @@ if [ "${WITH_PYTHON:-1}" = "1" ]; then
     fi
     mv "$TMP/python" "$STASH_DIR/python"
     echo "Python path for Stash: $STASH_DIR/python/bin/python3.14"
+fi
+
+if [ "${WITH_SCRAPERS:-1}" = "1" ]; then
+    # scrapers kept in this fork, next to the community ones
+    for name in FAKingsActrices; do
+        echo "Installing scraper $name"
+        mkdir -p "$TMP/$name"
+        for ext in yml py; do
+            curl -fsSL -o "$TMP/$name/$name.$ext" "$RAW_URL/scrapers/$name/$name.$ext"
+        done
+        mkdir -p "$STASH_DIR/config/scrapers/$name"
+        cp "$TMP/$name/$name.yml" "$TMP/$name/$name.py" "$STASH_DIR/config/scrapers/$name/"
+        chown -R "$STASH_USER" "$STASH_DIR/config/scrapers/$name"
+    done
 fi
 
 if [ "${WITH_STASH:-1}" = "1" ]; then

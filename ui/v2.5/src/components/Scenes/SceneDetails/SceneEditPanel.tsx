@@ -616,12 +616,21 @@ export const SceneEditPanel: React.FC<IProps> = ({
     }
   }
 
-  function onStashIDSelected(item?: GQL.StashIdInput) {
+  function onStashIDSelected(
+    item?: GQL.StashIdInput,
+    result?: GQL.ScrapedSceneDataFragment
+  ) {
     if (!item) return;
     formik.setFieldValue(
       "stash_ids",
       addUpdateStashID(formik.values.stash_ids, item)
     );
+
+    // fill in the rest of the fields from the selected stash-box scene
+    if (result) {
+      setEndpoint(item.endpoint);
+      setScrapedScene(result);
+    }
   }
 
   const image = useMemo(() => {
@@ -798,8 +807,11 @@ export const SceneEditPanel: React.FC<IProps> = ({
           excludedStashBoxEndpoints={formik.values.stash_ids.map(
             (s) => s.endpoint
           )}
-          onSelectItem={(item) => {
-            onStashIDSelected(item);
+          onSelectItem={(item, result) => {
+            onStashIDSelected(
+              item,
+              result as GQL.ScrapedSceneDataFragment | undefined
+            );
             setIsStashIDSearchOpen(false);
           }}
           initialQuery={scene.title ?? ""}

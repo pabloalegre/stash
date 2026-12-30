@@ -32,7 +32,8 @@ interface IProps {
   entityType: StashBoxEntityType;
   stashBoxes: GQL.StashBox[];
   excludedStashBoxEndpoints?: string[];
-  onSelectItem: (item?: GQL.StashIdInput) => void;
+  // result holds the full stash-box data for the selected item
+  onSelectItem: (item?: GQL.StashIdInput, result?: SearchResultItem) => void;
   initialQuery?: string;
 }
 
@@ -363,12 +364,15 @@ export const StashBoxIDSearchModal: React.FC<IProps> = ({
     }
   }, [query, selectedStashBox, Toast, entityType]);
 
-  function handleItemClick(item: IHasRemoteSiteID) {
+  function handleItemClick(item: SearchResultItem & IHasRemoteSiteID) {
     if (selectedStashBox && item.remote_site_id) {
-      onSelectItem({
-        endpoint: selectedStashBox.endpoint,
-        stash_id: item.remote_site_id,
-      });
+      onSelectItem(
+        {
+          endpoint: selectedStashBox.endpoint,
+          stash_id: item.remote_site_id,
+        },
+        item
+      );
     } else {
       onSelectItem(undefined);
     }

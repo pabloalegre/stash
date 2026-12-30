@@ -583,12 +583,36 @@ export const PerformerEditPanel: React.FC<IPerformerDetails> = ({
     setScraper(undefined);
   }
 
-  function onStashIDSelected(item?: GQL.StashIdInput) {
+  function onStashIDSelected(
+    item?: GQL.StashIdInput,
+    result?: GQL.ScrapedPerformerDataFragment
+  ) {
     if (!item) return;
     formik.setFieldValue(
       "stash_ids",
       addUpdateStashID(formik.values.stash_ids, item)
     );
+
+    if (!result) return;
+
+    // fill in the rest of the fields from the selected stash-box performer
+    if (isNew) {
+      // the stash id is already set above
+      updatePerformerEditStateFromScraper({
+        ...result,
+        remote_site_id: undefined,
+      });
+      return;
+    }
+
+    const stashBoxes = stashConfig?.general.stashBoxes ?? [];
+    const index = stashBoxes.findIndex((s) => s.endpoint === item.endpoint);
+    if (index === -1) return;
+
+    // the scrape dialog needs to know which stash-box the data came from
+    setIsScraperModalOpen(false);
+    setScraper({ ...stashBoxes[index], index });
+    setScrapedPerformer(result);
   }
 
   function renderButtons(classNames: string) {
@@ -704,8 +728,11 @@ export const PerformerEditPanel: React.FC<IPerformerDetails> = ({
           excludedStashBoxEndpoints={formik.values.stash_ids.map(
             (s) => s.endpoint
           )}
-          onSelectItem={(item) => {
-            onStashIDSelected(item);
+          onSelectItem={(item, result) => {
+            onStashIDSelected(
+              item,
+              result as GQL.ScrapedPerformerDataFragment | undefined
+            );
             setIsStashIDSearchOpen(false);
           }}
           initialQuery={performer.name ?? ""}

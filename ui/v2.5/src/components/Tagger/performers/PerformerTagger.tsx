@@ -579,6 +579,42 @@ const PerformerTaggerList: React.FC<IPerformerTaggerListProps> = ({
         return s.endpoint === selectedEndpoint.endpoint;
       });
 
+      // also offered for performers with a stash id, to look up another match
+      const searchBox = (
+        <InputGroup>
+          <Form.Control
+            className="text-input"
+            defaultValue={performer.name ?? ""}
+            onChange={(e) =>
+              setQueries({
+                ...queries,
+                [performer.id]: e.currentTarget.value,
+              })
+            }
+            onKeyPress={(e: React.KeyboardEvent<HTMLInputElement>) =>
+              e.key === "Enter" &&
+              doBoxSearch(
+                performer.id,
+                queries[performer.id] ?? performer.name ?? ""
+              )
+            }
+          />
+          <InputGroup.Append>
+            <Button
+              disabled={loading}
+              onClick={() =>
+                doBoxSearch(
+                  performer.id,
+                  queries[performer.id] ?? performer.name ?? ""
+                )
+              }
+            >
+              <FormattedMessage id="actions.search" />
+            </Button>
+          </InputGroup.Append>
+        </InputGroup>
+      );
+
       let mainContent: JSX.Element | undefined;
       if (!isTagged && stashID !== undefined) {
         mainContent = (
@@ -586,43 +622,11 @@ const PerformerTaggerList: React.FC<IPerformerTaggerListProps> = ({
             <h5 className="text-bold">
               <FormattedMessage id="performer_tagger.performer_already_tagged" />
             </h5>
+            {searchBox}
           </div>
         );
       } else if (!isTagged && !stashID) {
-        mainContent = (
-          <InputGroup>
-            <Form.Control
-              className="text-input"
-              defaultValue={performer.name ?? ""}
-              onChange={(e) =>
-                setQueries({
-                  ...queries,
-                  [performer.id]: e.currentTarget.value,
-                })
-              }
-              onKeyPress={(e: React.KeyboardEvent<HTMLInputElement>) =>
-                e.key === "Enter" &&
-                doBoxSearch(
-                  performer.id,
-                  queries[performer.id] ?? performer.name ?? ""
-                )
-              }
-            />
-            <InputGroup.Append>
-              <Button
-                disabled={loading}
-                onClick={() =>
-                  doBoxSearch(
-                    performer.id,
-                    queries[performer.id] ?? performer.name ?? ""
-                  )
-                }
-              >
-                <FormattedMessage id="actions.search" />
-              </Button>
-            </InputGroup.Append>
-          </InputGroup>
-        );
+        mainContent = searchBox;
       } else if (isTagged) {
         mainContent = (
           <div className="d-flex flex-column text-left">
@@ -675,6 +679,16 @@ const PerformerTaggerList: React.FC<IPerformerTaggerListProps> = ({
                 </Button>
               </InputGroup.Append>
             </InputGroup>
+            {!isTagged && searchErrors[performer.id] && (
+              <div className="text-danger font-weight-bold">
+                {searchErrors[performer.id]}
+              </div>
+            )}
+            {!isTagged && searchResults[performer.id]?.length === 0 && (
+              <div className="text-danger font-weight-bold">
+                <FormattedMessage id="performer_tagger.no_results_found" />
+              </div>
+            )}
             {error[performer.id] && (
               <div className="text-danger mt-1">
                 <strong>

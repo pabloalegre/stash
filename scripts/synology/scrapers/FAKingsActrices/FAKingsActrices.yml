@@ -1,0 +1,29 @@
+name: FAKings (actrices)
+# Performer search for the FAKNetwork sites. The community FaKings scraper only
+# covers scenes. Uses the Python standard library only.
+performerByName:
+  action: script
+  script:
+    - python
+    - FAKingsActrices.py
+    - performer-by-name
+performerByFragment:
+  action: script
+  script:
+    - python
+    - FAKingsActrices.py
+    - performer-by-fragment
+performerByURL:
+  - action: script
+    url:
+      - fakings.com/actrices-porno/
+      - fakings.com/es/actrices-porno/
+      - fakings.com/en/actrices-porno/
+      - pepeporn.com/actrices-porno/
+      - nigged.com/actrices-porno/
+      - madlifes.com/actrices-porno/
+      - pornermates.com/actrices-porno/
+    script:
+      - python
+      - FAKingsActrices.py
+      - performer-by-url
