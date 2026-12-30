@@ -128,6 +128,10 @@ func (s *jsonNameScraper) scrapeByName(ctx context.Context, name string, ty Scra
 
 	doc, err := s.loadURL(ctx, url)
 
+	if isNoResults(err) {
+		logger.Debugf("no results: %v", err)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
